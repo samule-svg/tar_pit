@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TAR PIT Preview</title>
+<style>
+/* VOICE: a studio tool, quiet and dark like the plugin itself
+   IDEA: the plugin window sitting on a dark desk, playable
+   PICTURE: the plugin window, then the piano roll, then the Geometry list
+   COLOUR and TYPE: tar black and graphite, the six reverb colours as accents; system sans
+   LAYOUT: one centred column, 420px wide, phone first */
+:root{color-scheme:dark;--bg:#18191c;--ink:#e4e6ea;--text-primary:#e4e6ea;--text-secondary:#a9adb5;--text-muted:#7c818a;
+--bg-neutral:#26282d;--border:#2f3238;--border-strong:#4a4d54;--border-accent:#7cc9a0;--surface-2:#202226;--font-mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:420px;margin:0 auto;padding:16px 12px 40px}
+h1{font-size:22px;line-height:1.1;margin:4px 0 2px;font-weight:600}
+.sub{font-size:13px;color:var(--text-secondary);margin:0 0 14px}
+button{font:inherit;font-size:14px;color:var(--ink);background:transparent;border:0.5px solid var(--border-strong);border-radius:8px;padding:0 12px;min-height:36px;cursor:pointer}
+button:hover{background:var(--bg-neutral)}button:active{transform:scale(.98)}
+button:focus-visible,select:focus-visible{outline:2px solid #7cc9a0;outline-offset:2px}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg-neutral);border:0.5px solid var(--border-strong);border-radius:8px;min-height:40px;padding:0 8px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style></head><body><main>
+<h1>TAR PIT</h1><p class="sub">Playable preview of the reverb: 6 reverbs, a reverb EQ on a live spectrum, 130 presets, 29 Geometry shapes. The audio here is a browser copy of the plugin's reverb.</p>
+<h2 class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">Playable preview of the TAR PIT reverb with six reverbs including Deepest Point of the Ocean and Melancholic Night of January, a hexagonal Blend pad, 130 presets, and a piano roll</h2>
+<div style="display:flex;gap:8px;align-items:center;margin:0 0 10px"><button id="pp" aria-label="Previous preset">&lsaquo;</button><select id="ps" aria-label="Preset" style="flex:1;min-width:0"></select><button id="pn" aria-label="Next preset">&rsaquo;</button></div>
+<div style="background:#2a2c30;border-radius:12px;overflow:hidden"><svg id="s" viewBox="0 0 380 1084" width="100%" style="display:block" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<p style="font-size:13px;color:var(--text-secondary);margin:16px 0 8px">Piano roll: tap or drag cells to draw a chord, tap a key to hear a note</p>
+<div style="background:#1f2023;border-radius:12px;overflow:hidden"><svg id="r" viewBox="0 0 380 340" width="100%" style="display:block;touch-action:none" xmlns="http://www.w3.org/2000/svg"><g id="grid"></g><line id="ph" y1="16" y2="328" stroke="#e08a4f" stroke-width="2" visibility="hidden"/></svg></div>
+<div style="display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap">
+<button id="play">Play</button><button id="loop">Loop: off</button><button id="om">Oct &minus;</button><button id="op">Oct +</button><button id="clr">Clear</button>
+</div>
+<p id="st" style="font-size:13px;color:var(--text-secondary);margin:8px 0 0">Tap Play to start audio. Phone silent switch must be off. Pick a preset from the menu, or use ‹ › to step through all 90. Geometry now has 29 shapes: use ‹ › in the window or tap one in the list below.</p>
+<div id="glist" style="margin-top:1.5rem"></div>
+<script>
+function dspFactory(){
+class Frac{constructor(n){this.n=Math.max(4,n|0);this.b=new Float32Array(this.n);this.w=0}
+read(d){let rp=this.w-d;if(rp<0)rp+=this.n;let i0=rp|0;const f=rp-i0;if(i0>=this.n)i0-=this.n;let i1=i0+1;if(i1>=this.n)i1=0;return this.b[i0]+f*(this.b[i1]-this.b[i0])}
+write(v){this.b[this.w]=v;if(++this.w>=this.n)this.w=0}}
+class Comb{constructor(n){this.d=new Frac(n);this.s=0}
+p(x,dl,fb,dm){const o=this.d.read(dl);this.s=o*(1-dm)+this.s*dm;this.d.write(x+this.s*fb);return o}}
+class AP{constructor(n){this.d=new Frac(n)}
+p(x,dl){const b=this.d.read(dl);const o=-x+b;this.d.write(x+b*.5);return o}}
+class Shift{constructor(sr){this.len=.05*sr;this.d=new Frac(this.len+8);this.ph=0}
+p(x){this.d.write(x);let o=0;for(let k=0;k<2;k++){let q=this.ph+.5*k;if(q>=1)q-=1;const dl=2+this.len*(1-q);const g=Math.sin(Math.PI*q);o+=g*g*this.d.read(dl)}this.ph+=1/this.len;if(this.ph>=1)this.ph-=1;return o}}
+const ERL=[7.3,13.1,19.7,27.9,34.3,43.7],ERR=[9.1,15.3,23.1,30.7,38.9,47.3],ERG=[.8,-.65,.55,-.45,.35,-.28];
+const SH=[{"cf":[1,1,1,1,1,1,1,1],"eL":[7.3,13.1,19.7,27.9,34.3,43.7],"eR":[9.1,15.3,23.1,30.7,38.9,47.3],"eg":1.0},{"cf":[0.7,0.7857,0.8714,0.9571,1.0429,1.1286,1.2143,1.3],"eL":[10.22,18.34,27.58,39.06,48.02,61.18],"eR":[12.74,21.42,32.34,42.98,54.46,66.22],"eg":0.85},{"cf":[0.92,0.9429,0.9657,0.9886,1.0114,1.0343,1.0571,1.08],"eL":[4.38,7.86,11.82,16.74,20.58,26.22],"eR":[5.46,9.18,13.86,18.42,23.34,28.38],"eg":1.3},{"cf":[0.65,1.45,0.65,1.45,0.65,1.45,0.65,1.45],"eL":[8,16,24,32,40,48],"eR":[9,18,27,36,45,54],"eg":1.15},{"cf":[0.6897,0.8533,0.9755,1.0082,1.0772,1.125,1.166,1.2226],"eL":[6,12,18,24,31,38],"eR":[7,13,19,26,33,40],"eg":1.1},{"cf":[0.7467,0.8309,0.8309,0.9246,1.0404,1.1009,1.2634,1.45],"eL":[11,19,30,44,58,69],"eR":[12,21,33,46,60,70],"eg":0.9},{"cf":[0.6981,0.7592,0.8988,0.9603,1.054,1.1572,1.2363,1.45],"eL":[5,9,14,21,29,38],"eR":[6,10,16,23,31,41],"eg":1.2},{"cf":[0.6897,0.7892,0.8678,0.993,1.0921,1.136,1.2497,1.375],"eL":[8,8.6,16,17,25,26],"eR":[8.5,9.1,16.5,17.5,25.5,26.5],"eg":1.0},{"cf":[0.7319,0.7922,0.8615,0.93,1.0301,1.1555,1.2473,1.45],"eL":[4,7,11,15,20,26],"eR":[5,8,12,17,22,28],"eg":1.25},{"cf":[0.7487,0.7868,0.8804,0.9418,1.0302,1.1522,1.2113,1.4239],"eL":[3,6,9,13,17,22],"eR":[3.5,6.5,10,14,18,23],"eg":1.3},{"cf":[0.9664,0.9761,0.9857,0.9954,1.0051,1.0147,1.0244,1.0341],"eL":[24,24.5,25,25.5,26,26.5],"eR":[24.2,24.7,25.2,25.7,26.2,26.7],"eg":1.4},{"cf":[0.6897,1.3874,0.7313,1.3561,0.773,1.3145,0.8147,1.2729],"eL":[5,10,15,40,45,50],"eR":[6,11,16,41,46,51],"eg":1.1},{"cf":[0.7478,0.7578,0.7678,0.7777,1.2962,1.3062,1.3162,1.3261],"eL":[3,3.5,4,45,45.5,46],"eR":[45,45.5,46,3,3.5,4],"eg":1.35},{"cf":[1.034,1.2576,1.3502,1.2576,1.034,0.7969,0.6897,0.7969],"eL":[7,14,21,28,35,42],"eR":[42,35,28,21,14,7],"eg":1.15},{"cf":[0.7571,0.9318,1.1065,1.2812,1.2812,1.1065,0.9318,0.7571],"eL":[6,11,17,24,32,41],"eR":[6.2,11.3,17.4,24.5,32.6,41.7],"eg":1.15},{"cf":[0.6897,0.7669,0.8528,0.9483,1.0545,1.1726,1.304,1.45],"eL":[2,3.5,6,10.5,18,31],"eR":[2.4,4.2,7.2,12.6,21.6,37.8],"eg":1.0},{"cf":[0.6897,0.8376,0.9384,1.0172,1.0828,1.1396,1.1899,1.2353],"eL":[9,18,27,36,45,54],"eR":[13.5,22.5,31.5,40.5,49.5,58.5],"eg":1.1},{"cf":[0.6897,0.936,1.1191,1.2703,0.72,0.9771,1.1682,1.3261],"eL":[5,7.1,8.7,10,14.1,17.3],"eR":[10,14.1,17.3,20,28.3,34.6],"eg":1.2},{"cf":[0.8396,1.0076,1.2091,0.8564,1.0243,1.2259,0.8732,1.0411],"eL":[12,24,36,13,25,37],"eR":[24,36,12,25,37,13],"eg":1.0},{"cf":[1.45,1.4378,1.1347,1.1262,0.888,0.8813,0.6949,0.6902],"eL":[1.5,2.5,4.5,7.5,13.5,22.5],"eR":[1.7,2.8,5,8.4,15,25],"eg":1.3},{"cf":[0.6897,0.8804,1.124,1.435,0.6969,0.8897,1.1358,1.45],"eL":[2,4,8,16,32,64],"eR":[3,6,12,24,48,66],"eg":1.1},{"cf":[1.2497,1.1726,1.1003,1.0324,0.9687,0.9089,0.8528,0.8002],"eL":[3,4,5.3,7.1,9.5,12.6],"eR":[3.5,4.7,6.2,8.3,11,14.7],"eg":1.25},{"cf":[0.7292,1.0462,0.798,1.1449,0.8734,1.2531,0.9559,1.3714],"eL":[2,3,5,8,13,21],"eR":[3,5,8,13,21,34],"eg":1.1},{"cf":[0.8305,1.1114,0.9152,1.0908,0.9687,1.0675,1.0085,1.0406],"eL":[9,9.3,12.7,13,15.6,16],"eR":[9.3,9.6,13,13.3,16,16.4],"eg":1.2},{"cf":[1.3568,1.2621,1.1673,1.0722,0.9769,0.8814,0.7857,0.6897],"eL":[40,30,22,16,12,9],"eR":[41,31,23,17,12.5,9.3],"eg":1.2},{"cf":[0.712,1.1956,0.8652,1.45,1.0494,0.7594,1.2742,0.9221],"eL":[20.56,5.0,36.33,12.89,60.0,24.72],"eR":[60.0,26.13,9.2,43.21,17.74,5.0],"eg":1.1},{"cf":[0.6897,0.847,0.9267,1.0257,1.0687,1.1443,1.1958,1.2317],"eL":[8.0,15.17,28.13,42.22,53.98,60.0],"eR":[8.4,15.93,29.54,44.33,56.68,63.0],"eg":1.1},{"cf":[0.6897,0.806,0.8931,1.0252,1.0788,1.1709,1.2113,1.284],"eL":[5,7,13,17,19,23],"eR":[31,29,23,19,17,13],"eg":1.15},{"cf":[0.6897,0.7874,0.966,1.0088,1.0815,1.1131,1.2421,1.2638],"eL":[5,11,17,29,41,59],"eR":[7,13,19,31,43,61],"eg":1.1}];
+class Verb{
+constructor(sr,q){this.sr=sr;const sc=sr/44100,ct=[1116,1188,1277,1356,1422,1491,1557,1617],at=[556,441,341,225],spr=23;
+this.cL=[];this.cR=[];this.aL=[];this.aR=[];this.cbL=[];this.cbR=[];this.abL=[];this.abR=[];
+const cm=.0025*sr,am=.001*sr;
+for(let i=0;i<8;i++){this.cbL[i]=ct[i]*sc;this.cbR[i]=(ct[i]+spr)*sc;const m=Math.floor(this.cbR[i]*1.6*1.5+cm+8);this.cL.push(new Comb(m));this.cR.push(new Comb(m))}
+for(let i=0;i<4;i++){this.abL[i]=at[i]*sc;this.abR[i]=(at[i]+spr)*sc;const m=Math.floor(this.abR[i]+am+8);this.aL.push(new AP(m));this.aR.push(new AP(m))}
+this.preL=new Frac(sr*.25+8);this.preR=new Frac(sr*.25+8);
+this.erL=new Frac(sr*.12+16);this.erR=new Frac(sr*.12+16);
+const S0=SH[Math.max(0,Math.min(SH.length-1,q.shape|0))];this.cf=Float64Array.from(S0.cf);this.cfA=Float64Array.from(S0.cf);this.et=Float64Array.from(S0.eL.concat(S0.eR));this.etA=Float64Array.from(S0.eL.concat(S0.eR));this.gN=new Float64Array(8);this.gp=false;this.nw={};
+this.sfL=new Shift(sr);this.sfR=new Shift(sr);this.shL=0;this.shR=0;
+this.ls=new Float64Array(12);this.lc=new Float64Array(12);this.lcd=new Float64Array(12);this.lsd=new Float64Array(12);
+for(let j=0;j<12;j++){const w=2*Math.PI*(.23+.071*j)/sr,ph=2*Math.PI*.618*j;this.lcd[j]=Math.cos(w);this.lsd[j]=Math.sin(w);this.ls[j]=Math.sin(ph);this.lc[j]=Math.cos(ph)}
+this.g=new Float64Array(8);
+this.hzL=0;this.hzR=0;this.lzL=0;this.lzR=0;this.mzL=0;this.mzR=0;
+this.sz=this.szA=.4+q.size*1.2;this.md=this.mdA=q.mod;this.pr=this.prA=Math.max(1,q.pre*.001*sr);this.hd=q.hold?1:0;this.lv=0;this.idle=false;
+const kk=t=>1-Math.exp(-1/(t*sr));this.kS=kk(.08);this.kZ=kk(.08);this.kM=kk(.08);this.kP=kk(.15);this.kC=kk(.02);this.kL=kk(.05);this.kH=kk(.15)}
+clr(){const z=f=>f.b.fill(0);this.cL.forEach(c=>{z(c.d);c.s=0});this.cR.forEach(c=>{z(c.d);c.s=0});this.aL.forEach(a=>z(a.d));this.aR.forEach(a=>z(a.d));
+z(this.preL);z(this.preR);z(this.erL);z(this.erR);z(this.sfL.d);z(this.sfR.d);this.shL=this.shR=0;
+this.hzL=this.hzR=this.lzL=this.lzR=this.mzL=this.mzR=0;this.gp=false}
+process(iL,iR,wOL,wOR,q,act,gn){
+const sr=this.sr,n=iL.length,tp=2*Math.PI/sr,msr=.001*sr;
+const tLv=act?q.level*gn:0;
+if(!this.lvSet){this.lv=tLv;this.lvSet=true}
+if(tLv<=0&&this.lv<1e-4){if(!this.idle){this.clr();this.idle=true;this.lv=0}return}
+this.idle=false;
+const S=SH[Math.max(0,Math.min(SH.length-1,q.shape|0))],tS=.4+q.size*1.2,tM=q.mod,tP=Math.max(1,q.pre*.001*sr),tH=q.hold?1:0;
+const T={damp:Math.min(.8,Math.max(0,q.damping*.7+q.dark*.2))};
+const cdm=.0025*sr,adm=.001*sr;T.raum=q.raum*.3*S.eg;T.mud=q.mud;
+T.hpA=1-Math.exp(-tp*q.lowcut);T.lpA=1-Math.exp(-tp*Math.max(200,q.highcut*Math.pow(.04,q.dark)));const mudA=1-Math.exp(-tp*300);
+T.w1=.5+q.width*.5;T.w2=(1-q.width)*.5;
+for(let c=0;c<8;c++)this.g[c]=Math.min(.995,Math.max(0,Math.pow(10,-3*this.cbL[c]*tS*S.cf[c]/(q.decay*sr))));
+for(let j=0;j<12;j++){const nm=1/Math.sqrt(this.ls[j]*this.ls[j]+this.lc[j]*this.lc[j]);this.ls[j]*=nm;this.lc[j]*=nm}
+const ls=this.ls,lc=this.lc,g=this.g;
+let gm=0;for(let c=0;c<8;c++)gm+=g[c];gm/=8;
+const shG=q.shimmer*.12*Math.sqrt(Math.max(0,1-gm*gm));
+const nw=this.nw,gN=this.gN;if(!this.gp){Object.assign(nw,T);gN.set(g);this.gp=true}
+for(let i=0;i<n;i++){
+for(let j=0;j<12;j++){const ns=ls[j]*this.lcd[j]+lc[j]*this.lsd[j],nc=lc[j]*this.lcd[j]-ls[j]*this.lsd[j];ls[j]=ns;lc[j]=nc}
+this.szA+=(tS-this.szA)*this.kZ;this.sz+=(this.szA-this.sz)*this.kZ;this.mdA+=(tM-this.mdA)*this.kM;this.md+=(this.mdA-this.md)*this.kM;this.prA+=(tP-this.prA)*this.kP;this.pr+=(this.prA-this.pr)*this.kP;this.hd+=(tH-this.hd)*this.kH;this.lv+=(tLv-this.lv)*this.kL;
+const sz=this.sz,h=this.hd,mC=this.md*cdm,mA=this.md*adm,cf=this.cf,cfA=this.cfA,et=this.et,etA=this.etA,kS=this.kS,kC=this.kC;
+for(let c=0;c<8;c++){cfA[c]+=(S.cf[c]-cfA[c])*kS;cf[c]+=(cfA[c]-cf[c])*kS;gN[c]+=(g[c]-gN[c])*kS}
+for(let t=0;t<6;t++){etA[t]+=(S.eL[t]-etA[t])*kS;etA[6+t]+=(S.eR[t]-etA[6+t])*kS;et[t]+=(etA[t]-et[t])*kS;et[6+t]+=(etA[6+t]-et[6+t])*kS}
+for(const key in T)nw[key]+=(T[key]-nw[key])*kC;
+const damp=nw.damp,mud=nw.mud,mN=1/(1+mud*.6);
+const inL=iL[i],inR=iR[i];
+let pL=this.preL.read(this.pr);this.preL.write(inL);
+let pR=this.preR.read(this.pr);this.preR.write(inR);
+this.hzL+=nw.hpA*(pL-this.hzL);pL-=this.hzL;
+this.hzR+=nw.hpA*(pR-this.hzR);pR-=this.hzR;
+this.erL.write(pL);this.erR.write(pR);
+let eL=0,eR=0;
+for(let t=0;t<6;t++){eL+=ERG[t]*this.erL.read(et[t]*msr*sz);eR+=ERG[t]*this.erR.read(et[6+t]*msr*sz)}
+eL*=nw.raum*(1-h);eR*=nw.raum*(1-h);
+const inj=(this.shL+this.shR)*shG,sI=inj/(1+Math.abs(inj));
+const feed=(pL+pR+sI)*.015*(1-h);
+let aL=0,aR=0;
+for(let c=0;c<8;c++){const gc=gN[c]+(.99995-gN[c])*h;
+aL+=this.cL[c].p(feed,this.cbL[c]*sz*cf[c]+mC*ls[c],gc,damp);
+aR+=this.cR[c].p(feed,this.cbR[c]*sz*cf[c]+mC*lc[c],gc,damp)}
+for(let a=0;a<4;a++){aL=this.aL[a].p(aL,this.abL[a]+mA*ls[8+a]);aR=this.aR[a].p(aR,this.abR[a]+mA*lc[8+a])}
+const rL=aL*3,rR=aR*3;
+this.shL=this.sfL.p(rL);this.shR=this.sfR.p(rR);
+this.lzL+=nw.lpA*(rL+eL-this.lzL);this.lzR+=nw.lpA*(rR+eR-this.lzR);
+let wL=this.lzL,wR=this.lzR;
+this.mzL+=mudA*(wL-this.mzL);this.mzR+=mudA*(wR-this.mzR);
+wL=(wL+mud*2*this.mzL)*mN;wR=(wR+mud*2*this.mzR)*mN;
+wOL[i]+=Math.tanh(wL*nw.w1+wR*nw.w2)*this.lv;wOR[i]+=Math.tanh(wR*nw.w1+wL*nw.w2)*this.lv}}}
+const HXV=[.5,.067,.933,.933,.5,.067],HYV=[0,.25,.25,.75,1,.75];
+function blendW(x,y){x=Math.max(0,Math.min(1,x));y=Math.max(0,Math.min(1,y));const w=[];let s=0;
+for(let i=0;i<6;i++){const dx=x-HXV[i],dy=y-HYV[i],d2=dx*dx+dy*dy;if(d2<1e-8){const o=[0,0,0,0,0,0];o[i]=1;return o}w.push(1/(d2*d2));s+=w[i]}
+return w.map(v=>v/s)}
+const EQT=[0,1,1,1,2];   // band types: 0 low shelf, 1 bell, 2 high shelf (as in Equalizer.h)
+function eqDesign(t,f,g,q,sr,c){f=Math.min(Math.max(f,10),sr*.49);q=Math.max(.05,q);const A=Math.pow(10,g/40);let G=Math.tan(Math.PI*f/sr);
+if(t===1){c.k=1/(q*A);c.m0=1;c.m1=c.k*(A*A-1);c.m2=0}else if(t===0){G/=Math.sqrt(A);c.k=1/q;c.m0=1;c.m1=c.k*(A-1);c.m2=A*A-1}else{G*=Math.sqrt(A);c.k=1/q;c.m0=A*A;c.m1=c.k*(1-A)*A;c.m2=1-A*A}
+c.g=G;c.a1=1/(1+G*(G+c.k));c.a2=G*c.a1;c.a3=G*c.a2;return c}
+function eqMag(c,f,sr){const w=Math.tan(Math.PI*Math.min(f,sr*.4999)/sr)/c.g,dr=1-w*w,di=c.k*w,nr=c.m2,ni=c.m1*w,d2=dr*dr+di*di;
+return Math.hypot(c.m0+(nr*dr+ni*di)/d2,(ni*dr-nr*di)/d2)}
+class Eq{constructor(sr){this.sr=sr;this.gl=1-Math.exp(-8/(.02*sr));this.cd=0;this.pr=false;this.idle=true;this.ic=new Float64Array(20);
+const z=()=>({lf:10,g:0,lq:0});this.now=[z(),z(),z(),z(),z()];this.mid=[z(),z(),z(),z(),z()];this.tg=[z(),z(),z(),z(),z()];this.c=[0,1,2,3,4].map(()=>eqDesign(1,1000,0,1,sr,{}))}
+set(E){for(let b=0;b<5;b++){const s=E.b[b],t=this.tg[b];t.lf=Math.log2(Math.min(20000,Math.max(20,s.f)));t.g=E.on?Math.min(18,Math.max(-18,s.g)):0;t.lq=Math.log2(Math.min(6,Math.max(.3,s.q)))}
+if(!this.pr){for(let b=0;b<5;b++){Object.assign(this.now[b],this.tg[b]);Object.assign(this.mid[b],this.tg[b])}this.pr=true;this.cd=0}}
+flat(){for(let b=0;b<5;b++)if(Math.abs(this.now[b].g)>.005||Math.abs(this.mid[b].g)>.005||Math.abs(this.tg[b].g)>0)return false;return true}
+process(L,R,n,E){this.set(E);
+if(this.flat()){if(!this.idle){this.ic.fill(0);this.idle=true}for(let b=0;b<5;b++){Object.assign(this.now[b],this.tg[b]);Object.assign(this.mid[b],this.tg[b])}return}
+if(this.idle)this.cd=0;this.idle=false;const ic=this.ic,gl=this.gl;
+for(let i=0;i<n;i++){if(--this.cd<=0){this.cd=8;for(let b=0;b<5;b++){const m=this.mid[b],s=this.now[b],t=this.tg[b];
+m.lf+=(t.lf-m.lf)*gl;s.lf+=(m.lf-s.lf)*gl;m.g+=(t.g-m.g)*gl;s.g+=(m.g-s.g)*gl;m.lq+=(t.lq-m.lq)*gl;s.lq+=(m.lq-s.lq)*gl;
+eqDesign(EQT[b],Math.pow(2,s.lf),s.g,Math.pow(2,s.lq),this.sr,this.c[b])}}
+let l=L[i],r=R[i];
+for(let b=0;b<5;b++){const c=this.c[b],o=b*4;
+let v3=l-ic[o+1],v1=c.a1*ic[o]+c.a2*v3,v2=ic[o+1]+c.a2*ic[o]+c.a3*v3;ic[o]=2*v1-ic[o];ic[o+1]=2*v2-ic[o+1];l=c.m0*l+c.m1*v1+c.m2*v2;
+v3=r-ic[o+3];v1=c.a1*ic[o+2]+c.a2*v3;v2=ic[o+3]+c.a2*ic[o+2]+c.a3*v3;ic[o+2]=2*v1-ic[o+2];ic[o+3]=2*v2-ic[o+3];r=c.m0*r+c.m1*v1+c.m2*v2}
+L[i]=l;R[i]=r}}}
+class Mixer{
+constructor(sr,Q){this.n=Q.e.length;this.v=Q.e.map(q=>new Verb(sr,q));this.act=Q.e.map(()=>true);this.gn=Q.e.map(()=>1);this.wl=new Float32Array(128);this.wr=new Float32Array(128);this.mx=Q.mix;this.k=1-Math.exp(-1/(.03*sr));this.eq=new Eq(sr);this.an=new Float32Array(4096);this.ap=0}
+process(iL,iR,oL,oR,Q){const n=iL.length;
+if(this.wl.length<n){this.wl=new Float32Array(n);this.wr=new Float32Array(n)}
+this.wl.fill(0,0,n);this.wr.fill(0,0,n);
+const b=Q.blend,act=this.act,gn=this.gn;
+const NE=this.n;
+if(b&&b.on){const w=blendW(b.x,b.y);
+for(let e=0;e<NE;e++){gn[e]=Math.sqrt(w[e]);act[e]=true}}
+else{for(let e=0;e<NE;e++){act[e]=!!Q.e[e].on;gn[e]=1}}
+for(let e=0;e<NE;e++)this.v[e].process(iL,iR,this.wl,this.wr,Q.e[e],act[e],gn[e]);
+if(Q.eq)this.eq.process(this.wl,this.wr,n,Q.eq);   // reverb EQ on the summed reverbs, before the soft limiter
+for(let i=0;i<n;i++){this.an[this.ap]=Math.tanh(.5*(this.wl[i]+this.wr[i]));this.ap=(this.ap+1)&4095}   // spectrum feed
+for(let i=0;i<n;i++){this.mx+=(Q.mix-this.mx)*this.k;const dry=1-this.mx;
+let yL=iL[i]*dry+Math.tanh(this.wl[i])*this.mx,yR=iR[i]*dry+Math.tanh(this.wr[i])*this.mx;
+if(yL!==yL)yL=0;if(yR!==yR)yR=0;
+oL[i]=Math.max(-1,Math.min(1,yL));oR[i]=Math.max(-1,Math.min(1,yR))}}}
+return Mixer.prototype.blendW=blendW,Mixer.eqDesign=eqDesign,Mixer.eqMag=eqMag,Mixer}
+const PRESETS={"modes":[[["Choir Loft",[0.6,6,0.4,0.35,0.0,0,0.25,25,0.2,150,15000,1.0,0.8,2]],["Halo",[0.7,9,0.65,0.45,0.0,0,0.1,40,0.15,200,16000,1.0,0.8,2]],["Seraph",[0.8,12,0.85,0.5,0.0,0,0.05,60,0.1,250,18000,1.0,0.75,1]],["Cathedral Light",[0.9,10,0.3,0.3,0.05,0,0.35,50,0.25,120,14000,1.0,0.8,1]],["Glass Wings",[0.55,7,0.7,0.6,0.0,0,0.15,20,0.05,300,19000,1.0,0.75,2]],["Heaven's Gate",[1.0,16,0.5,0.4,0.0,0,0.2,80,0.2,180,16000,1.0,0.8,1]],["Ascension",[0.75,14,1.0,0.55,0.0,0,0.1,45,0.1,220,18000,1.0,0.7,2]],["Ether Pad",[0.85,18,0.6,0.7,0.1,0,0.05,30,0.3,150,12000,1.0,0.8,1]],["Crystal Nave",[0.65,8,0.45,0.25,0.0,0,0.4,35,0.15,160,17000,0.9,0.8,0]],["Gilded Air",[0.5,5,0.35,0.4,0.0,0,0.3,15,0.2,200,16000,1.0,0.85,0]],["Psalm",[0.7,7,0.25,0.3,0.1,0,0.45,40,0.3,100,12000,0.9,0.8,2]],["Morning Star",[0.6,6,0.55,0.5,0.0,0,0.2,10,0.1,250,20000,1.0,0.8,2]],["Celestial Hall",[0.95,11,0.4,0.35,0.05,0,0.3,70,0.2,120,15000,1.0,0.8,1]],["Feather Fall",[0.45,4,0.3,0.65,0.0,0,0.25,20,0.25,180,15000,1.0,0.85,0]],["Harp Bloom",[0.55,6,0.75,0.45,0.0,0,0.15,50,0.1,280,18000,1.0,0.75,2]],["Holy Tunnel",[0.7,8,0.45,0.3,0.0,0,0.55,30,0.15,150,16000,0.8,0.8,3]],["Lumen",[0.65,9,0.5,0.4,0.0,0,0.1,25,0.05,300,20000,1.0,0.8,1]],["Choral Wash",[0.85,13,0.35,0.75,0.1,0,0.15,55,0.3,120,13000,1.0,0.8,1]],["Prism Rise",[0.6,10,0.9,0.35,0.0,0,0.2,35,0.15,350,19000,1.0,0.7,2]],["Eternal Hymn",[1.0,20,0.55,0.45,0.05,0,0.1,100,0.2,150,15000,1.0,0.75,1]]],[["Tar Pit",[0.55,6,0.05,0.6,0.7,0.7,0.2,15,0.7,30,5000,0.8,0.85,0]],["Smoke Room",[0.4,3.5,0.0,0.7,0.5,0.4,0.35,10,0.6,60,7000,0.9,0.85,0]],["Wet Basement",[0.35,2.5,0.0,0.4,0.55,0.6,0.55,5,0.65,40,6000,0.7,0.9,0]],["Velvet Fog",[0.6,7,0.1,0.8,0.45,0.45,0.15,25,0.55,50,8000,1.0,0.8,1]],["Lo-Fi Haze",[0.45,4,0.05,0.9,0.6,0.5,0.25,20,0.6,120,4500,0.6,0.85,0]],["Molasses",[0.7,10,0.0,0.55,0.75,0.8,0.1,40,0.75,25,4000,0.9,0.8,1]],["Ember Glow",[0.5,5,0.2,0.6,0.4,0.55,0.25,15,0.5,60,9000,1.0,0.85,2]],["Murk",[0.65,8,0.0,0.65,0.85,0.7,0.15,30,0.8,20,3500,0.8,0.8,0]],["Opium Den",[0.55,7,0.15,0.85,0.55,0.5,0.3,35,0.6,70,6500,1.0,0.8,2]],["Dusty Tape",[0.4,3,0.0,1.0,0.5,0.4,0.3,10,0.55,150,5000,0.5,0.85,0]],["Swamp",[0.6,6,0.0,0.75,0.65,0.85,0.35,20,0.7,30,4500,0.9,0.8,3]],["Brown Note",[0.5,5,0.0,0.5,0.8,1.0,0.2,10,0.75,20,3000,0.7,0.8,0]],["Late Night",[0.55,5.5,0.1,0.7,0.45,0.35,0.25,30,0.55,80,8000,1.0,0.85,1]],["Cellar Door",[0.3,2,0.0,0.45,0.6,0.6,0.7,5,0.65,50,6000,0.6,0.9,3]],["Warm Ash",[0.5,4.5,0.15,0.55,0.5,0.65,0.2,20,0.6,40,7000,0.9,0.85,2]],["Sludge Hall",[0.85,12,0.0,0.6,0.7,0.75,0.1,50,0.7,30,5000,1.0,0.75,1]],["Bayou",[0.65,8,0.05,0.8,0.6,0.7,0.3,25,0.65,35,5500,1.0,0.8,3]],["Nicotine",[0.45,4,0.0,0.65,0.65,0.45,0.4,15,0.7,90,5000,0.7,0.85,0]],["Faded Polaroid",[0.5,6,0.25,0.95,0.55,0.4,0.2,30,0.55,100,6000,0.8,0.8,2]],["Deep Tar",[0.75,15,0.05,0.7,0.9,0.9,0.1,45,0.85,20,3000,0.9,0.75,1]]],[["Cumulus",[0.9,10,0.15,0.35,0.25,0.2,0.05,60,0.4,80,10000,1.0,0.8,1]],["Stratosphere",[1.0,18,0.3,0.3,0.2,0.1,0.0,100,0.3,120,12000,1.0,0.75,1]],["Nimbus",[0.85,9,0.1,0.45,0.4,0.35,0.1,50,0.5,60,8000,1.0,0.8,2]],["Sky Dome",[0.95,12,0.25,0.3,0.25,0.15,0.15,70,0.35,100,11000,1.0,0.8,2]],["Endless Plain",[1.0,20,0.2,0.4,0.3,0.2,0.0,120,0.4,90,9000,1.0,0.7,1]],["Fog Bank",[0.8,11,0.0,0.5,0.45,0.4,0.05,40,0.55,50,7000,1.0,0.8,0]],["Cloud Nine",[0.9,14,0.45,0.35,0.15,0.1,0.05,80,0.3,150,13000,1.0,0.75,2]],["Thunderhead",[1.0,16,0.05,0.3,0.5,0.55,0.1,90,0.55,30,6000,1.0,0.75,1]],["Jet Stream",[0.85,10,0.2,0.6,0.25,0.15,0.05,150,0.35,200,12000,1.0,0.8,3]],["Overcast",[0.8,8,0.05,0.3,0.35,0.3,0.1,45,0.45,70,8500,1.0,0.85,0]],["Drift",[0.9,13,0.25,0.55,0.3,0.2,0.0,75,0.4,100,10000,1.0,0.8,1]],["Horizon",[1.0,17,0.15,0.25,0.2,0.15,0.05,130,0.3,120,12000,1.0,0.75,1]],["Altitude",[0.95,15,0.4,0.4,0.15,0.05,0.0,110,0.25,180,14000,1.0,0.75,2]],["Mist Valley",[0.85,12,0.1,0.45,0.35,0.3,0.15,60,0.45,60,8000,1.0,0.8,0]],["Weather Front",[0.9,9,0.05,0.65,0.4,0.35,0.1,55,0.5,50,7500,1.0,0.8,3]],["Monsoon",[1.0,14,0.0,0.5,0.45,0.5,0.2,40,0.55,40,7000,1.0,0.75,1]],["Vapor Trail",[0.8,11,0.35,0.5,0.2,0.1,0.05,140,0.3,220,13000,1.0,0.75,3]],["Sea of Clouds",[1.0,19,0.2,0.35,0.25,0.2,0.0,90,0.35,90,10000,1.0,0.7,2]],["Silver Lining",[0.85,10,0.55,0.35,0.1,0.05,0.05,65,0.25,160,15000,1.0,0.8,2]],["Infinite Sky",[1.0,20,0.35,0.3,0.2,0.1,0.0,150,0.3,110,12000,1.0,0.7,1]]],[["Great Pyramid",[0.55,6,0.0,0.05,0.35,0.45,0.8,15,0.35,40,9000,0.8,0.8,0]],["Taj Mahal",[1.0,20,0.15,0.1,0.1,0.1,0.4,60,0.2,80,14000,1.0,0.75,2]],["Hagia Sophia",[0.95,11,0.2,0.15,0.2,0.15,0.45,50,0.3,60,12000,1.0,0.8,2]],["Colosseum",[0.9,2.5,0.0,0.1,0.15,0.1,0.9,30,0.4,100,14000,1.0,0.85,1]],["Great Wall",[1.0,7,0.05,0.15,0.25,0.1,0.85,180,0.35,120,11000,1.0,0.8,3]],["Petra Siq",[0.7,5,0.0,0.1,0.3,0.25,1.0,40,0.4,80,10000,0.9,0.8,3]],["Chichen Itza",[0.35,3,0.2,0.0,0.0,0.0,1.0,20,0.1,400,18000,0.9,0.8,3]],["Machu Picchu",[0.8,4,0.1,0.2,0.1,0.0,0.6,90,0.25,200,15000,1.0,0.8,1]],["Stonehenge",[0.6,1.8,0.0,0.1,0.1,0.0,0.95,10,0.3,150,16000,1.0,0.85,0]],["Angkor Wat",[0.9,9,0.1,0.35,0.35,0.35,0.5,45,0.45,50,9000,1.0,0.8,1]],["Christ the Redeemer",[0.85,8,0.5,0.3,0.0,0.0,0.2,80,0.15,250,18000,1.0,0.75,2]],["Hanging Gardens",[0.7,6,0.25,0.6,0.2,0.2,0.3,35,0.35,120,13000,1.0,0.8,1]],["Lighthouse of Alexandria",[0.85,8,0.15,0.2,0.2,0.2,0.6,70,0.3,90,12000,0.8,0.8,3]],["Temple of Artemis",[0.8,7,0.3,0.2,0.05,0.0,0.55,40,0.2,150,16000,1.0,0.8,1]],["Colossus of Rhodes",[0.5,5,0.1,0.0,0.0,0.0,0.7,25,0.05,300,20000,0.9,0.75,0]],["Mausoleum",[0.6,7,0.0,0.1,0.6,0.5,0.65,20,0.55,40,6000,0.8,0.8,0]],["Grand Canyon",[1.0,12,0.05,0.15,0.2,0.15,0.8,220,0.3,60,11000,1.0,0.75,1]],["Victoria Falls",[0.95,10,0.1,0.7,0.3,0.3,0.2,30,0.4,80,9000,1.0,0.75,1]],["Northern Lights",[1.0,18,0.8,0.5,0.0,0.0,0.05,100,0.15,300,18000,1.0,0.7,2]],["Mount Everest",[1.0,15,0.3,0.1,0.05,0.0,0.4,160,0.2,250,17000,1.0,0.75,1]]],[["Challenger Deep",[1.0,16,0.0,0.25,0.85,0.65,0.1,80,0.6,25,2800,1.0,0.8,3]],["Mariana Trench",[0.95,14,0.0,0.3,0.8,0.6,0.25,120,0.55,25,3200,1.0,0.8,3]],["Hadal Zone",[0.9,18,0.0,0.2,0.9,0.7,0.05,60,0.65,20,2200,1.0,0.78,15]],["Abyssal Plain",[1.0,12,0.0,0.15,0.75,0.5,0.15,150,0.5,30,3500,1.0,0.8,1]],["Pressure",[0.6,6,0.0,0.1,0.85,0.8,0.4,20,0.7,20,2000,0.7,0.85,0]],["Whale Song",[0.95,15,0.2,0.45,0.6,0.4,0.1,90,0.4,40,5000,1.0,0.75,12]],["Sonar Ping",[0.8,9,0.0,0.05,0.55,0.3,0.7,200,0.35,60,6000,1.0,0.8,10]],["Bioluminescence",[0.85,13,0.45,0.5,0.5,0.2,0.1,70,0.3,50,7000,1.0,0.75,8]],["Black Smoker",[0.7,8,0.0,0.4,0.85,0.85,0.3,30,0.7,20,2500,0.9,0.8,4]],["Anglerfish",[0.65,7,0.15,0.35,0.8,0.55,0.2,40,0.6,30,3000,0.8,0.8,14]],["Sunken Cathedral",[1.0,17,0.1,0.25,0.65,0.45,0.35,100,0.45,25,4500,1.0,0.78,2]],["Midnight Zone",[0.9,11,0.0,0.3,0.9,0.6,0.1,60,0.65,20,2400,1.0,0.8,1]],["Kraken",[0.85,10,0.0,0.6,0.8,0.9,0.25,50,0.7,20,2600,1.0,0.8,11]],["Shipwreck",[0.7,9,0.0,0.2,0.7,0.6,0.55,35,0.6,30,3200,0.9,0.8,0]],["Cold Seep",[0.75,12,0.05,0.15,0.75,0.45,0.15,45,0.55,40,3000,1.0,0.8,19]],["Bathyscaphe",[0.45,4,0.0,0.1,0.7,0.55,0.75,10,0.6,50,3500,0.6,0.85,10]],["Marine Snow",[0.9,14,0.3,0.4,0.7,0.3,0.05,110,0.45,60,5500,1.0,0.75,21]],["Tectonic",[1.0,20,0.0,0.1,0.95,1.0,0.2,250,0.75,20,1500,1.0,0.75,3]],["Undertow",[0.8,10,0.0,0.8,0.8,0.6,0.15,40,0.6,25,2800,1.0,0.8,13]],["10,935 Metres",[1.0,20,0.05,0.25,1.0,0.8,0.1,180,0.8,20,1800,1.0,0.75,15]]],[["Frost Window",[0.6,6,0.15,0.35,0.4,0.1,0.3,40,0.3,150,8000,1.0,0.8,10]],["Empty Streetlight",[0.7,8,0.1,0.4,0.45,0.15,0.4,60,0.35,120,7000,1.0,0.8,1]],["Snowfall",[0.85,11,0.25,0.45,0.35,0.05,0.1,70,0.25,200,9000,1.0,0.78,10]],["Black Ice",[0.55,5,0.05,0.2,0.3,0.0,0.6,20,0.15,250,12000,0.9,0.8,6]],["3 AM",[0.65,9,0.0,0.55,0.55,0.2,0.25,50,0.45,100,6000,1.0,0.8,0]],["Old Letters",[0.5,6,0.05,0.6,0.6,0.25,0.3,35,0.5,90,5500,0.8,0.82,0]],["Frozen Lake",[0.95,14,0.2,0.25,0.35,0.05,0.15,120,0.2,180,10000,1.0,0.75,1]],["Last Train",[0.8,7,0.05,0.3,0.45,0.15,0.55,90,0.35,120,8000,1.0,0.8,3]],["Breath Fog",[0.6,7,0.1,0.7,0.5,0.1,0.2,30,0.4,140,7000,1.0,0.8,2]],["Cold Radiator",[0.4,3.5,0.0,0.4,0.55,0.35,0.5,10,0.55,80,6000,0.7,0.85,4]],["Moon on Snow",[0.85,12,0.4,0.35,0.25,0.0,0.1,80,0.2,220,12000,1.0,0.75,2]],["Lonely Piano",[0.7,8,0.1,0.3,0.4,0.1,0.35,45,0.35,130,8500,0.9,0.8,1]],["Long Night",[1.0,18,0.15,0.4,0.5,0.15,0.05,150,0.35,120,7000,1.0,0.75,1]],["Window Seat",[0.45,4,0.05,0.45,0.5,0.2,0.45,15,0.45,150,7000,0.8,0.85,0]],["Silent Avenue",[0.9,10,0.05,0.3,0.45,0.1,0.6,180,0.35,150,8000,1.0,0.78,3]],["Ice Crystals",[0.65,9,0.6,0.4,0.2,0.0,0.15,40,0.1,300,14000,1.0,0.75,21]],["Blue Hour",[0.75,9,0.2,0.5,0.4,0.1,0.25,55,0.3,160,9000,1.0,0.8,12]],["Insomnia",[0.6,8,0.1,0.85,0.55,0.2,0.2,35,0.45,110,6500,1.0,0.8,13]],["Unanswered",[0.8,13,0.25,0.45,0.5,0.15,0.1,100,0.4,140,7500,1.0,0.78,16]],["Thaw",[0.7,10,0.3,0.35,0.3,0.05,0.2,60,0.25,180,10000,1.0,0.8,22]]]],"exp":[["Black Hole",[[1.0,20,0.3,0.45,0.6,0,0.1,100,0.2,150,15000,1.0,0.75,1],[0.75,15,0.05,0.7,0.9,0.9,0.1,45,0.85,20,3000,0.9,0.75,1],[1.0,20,0.35,0.3,0.2,0.1,0.0,150,0.3,110,12000,1.0,0.7,1],[0.6,20,0.0,0.1,0.8,0.5,0.65,20,0.55,40,6000,0.8,0.8,0],[1.0,20,0.0,0.25,0.85,0.65,0.1,80,0.6,25,2800,1.0,0.8,3],[1.0,18,0.15,0.4,0.5,0.15,0.05,150,0.35,120,7000,1.0,0.75,1]],[1,1,1,1,1,1],[1,0.5,0.5],0.65],["Tar Angel",[[0.8,12,0.85,0.5,0.0,0,0.05,60,0.1,250,18000,1.0,0.75,1],[0.55,6,0.05,0.6,0.7,0.7,0.2,15,0.7,30,5000,0.8,0.85,0],[0.9,10,0.15,0.35,0.25,0.2,0.05,60,0.4,80,10000,1.0,0.8,1],[0.55,6,0.0,0.05,0.35,0.45,0.8,15,0.35,40,9000,0.8,0.8,0],[0.6,6,0.0,0.1,0.85,0.8,0.4,20,0.7,20,2000,0.7,0.85,0],[0.65,9,0.0,0.55,0.55,0.2,0.25,50,0.45,100,6000,1.0,0.8,0]],[1,1,0,0,0,0],[1,0.283,0.125],0.45],["Metal Tunnel",[[0.25,3,0,0,0.0,0,1,30,0,200,20000,0.8,0.8,3],[0.3,2,0.0,0.45,0.6,0.6,0.7,5,0.65,50,6000,0.6,0.9,3],[0.8,8,0.05,0.3,0.35,0.3,0.1,45,0.45,70,8500,1.0,0.85,0],[0.5,5,0.1,0.0,0.0,0.0,0.7,25,0.05,300,20000,0.9,0.75,0],[0.7,9,0.0,0.2,0.7,0.6,0.55,35,0.6,30,3200,0.9,0.8,0],[0.55,5,0.05,0.2,0.3,0.0,0.6,20,0.15,250,12000,0.9,0.8,6]],[1,0,0,0,0,0],[0,0.5,0.5],0.4],["Underwater",[[0.45,4,0.3,0.65,0.0,0,0.25,20,0.25,180,15000,1.0,0.85,0],[0.7,7,0.0,1,1,0.8,0.35,20,0.9,30,1500,0.9,0.8,3],[0.8,11,0.0,0.5,0.45,0.4,0.05,40,0.55,50,7000,1.0,0.8,0],[0.95,10,0.1,0.7,0.3,0.3,0.2,30,0.4,80,9000,1.0,0.75,1],[0.95,15,0.2,0.8,0.6,0.4,0.1,90,0.4,40,5000,1.0,0.75,12],[0.6,7,0.1,0.7,0.5,0.1,0.2,30,0.4,140,7000,1.0,0.8,2]],[0,1,0,0,1,0],[0,0.5,0.5],0.55],["Shimmer Storm",[[0.75,14,1.0,0.8,0.0,0,0.1,45,0.1,220,18000,1.0,0.7,2],[0.5,5,1,0.8,0.2,0.55,0.25,15,0.5,60,9000,1.0,0.85,2],[0.9,14,1,0.8,0.15,0.1,0.05,80,0.3,150,13000,1.0,0.75,2],[1.0,18,0.8,0.8,0.0,0.0,0.05,100,0.15,300,18000,1.0,0.7,2],[0.85,13,1,0.8,0.5,0.2,0.1,70,0.3,50,7000,1.0,0.75,8],[0.65,9,1,0.8,0.2,0.0,0.15,40,0.1,300,14000,1.0,0.75,21]],[1,1,1,1,1,1],[0,0.5,0.5],0.5],["Dream Collapse",[[0.85,18,0.6,0.7,0.1,0,0.05,30,0.3,150,12000,1.0,0.8,1],[0.4,3.5,0.0,1,0.5,0.4,0.35,10,0.6,60,7000,0.9,0.85,0],[0.9,18,0.25,0.9,0.3,0.2,0.0,75,0.4,100,10000,1.0,0.8,1],[0.7,6,0.25,0.6,0.2,0.2,0.3,35,0.35,120,13000,1.0,0.8,1],[0.8,10,0.0,0.8,0.8,0.6,0.15,40,0.6,25,2800,1.0,0.8,13],[0.6,8,0.1,0.85,0.55,0.2,0.2,35,0.45,110,6500,1.0,0.8,13]],[1,1,1,1,1,1],[1,0.8,0.38],0.5],["Ghost Hall",[[0.9,10,0.3,0.3,0.05,0,0.8,250,0.25,600,14000,1.0,0.8,1],[0.6,7,0.1,0.8,0.45,0.45,0.15,25,0.55,50,8000,1.0,0.8,1],[1.0,17,0.15,0.25,0.2,0.15,0.8,250,0.3,600,12000,1.0,0.75,1],[0.95,11,0.2,0.15,0.2,0.15,0.45,250,0.3,600,12000,1.0,0.8,2],[1.0,17,0.1,0.25,0.65,0.45,0.35,100,0.45,25,4500,1.0,0.78,2],[0.9,10,0.05,0.3,0.45,0.1,0.6,250,0.35,600,8000,1.0,0.78,3]],[1,0,1,0,0,1],[0,0.5,0.5],0.4],["Binary Rain",[[0,1.5,0.5,0.3,0.0,0,1,0,0.15,150,16000,0.8,0.8,3],[0.1,1.2,0.0,0.45,0.6,0.6,1,0,0.65,50,6000,0.6,0.9,3],[0.85,10,0.2,0.6,0.25,0.15,0.05,150,0.35,200,12000,1.0,0.8,3],[0,1.5,0.2,0.0,0.0,0.0,1.0,20,0.1,400,18000,0.9,0.8,3],[0.8,9,0.0,0.05,0.55,0.3,0.7,200,0.35,60,6000,1.0,0.8,10],[0.55,5,0.05,0.2,0.3,0.0,0.6,20,0.15,250,12000,0.9,0.8,6]],[1,1,0,1,0,0],[0,0.5,0.5],0.35],["Event Horizon",[[1.0,20,0.5,0.4,0.4,0,0.2,80,0.2,180,16000,1.0,0.8,1],[1,20,0.0,0.6,0.7,0.75,0.1,50,0.7,30,5000,1.0,0.75,1],[1.0,20,0.3,0.3,0.4,0.1,0.0,100,0.3,120,12000,1.0,0.75,1],[1.0,20,0.15,0.1,0.1,0.1,0.4,60,0.2,80,14000,1.0,0.75,2],[1.0,20,0.0,0.1,0.95,1.0,0.2,250,0.75,20,1500,1.0,0.75,3],[1.0,20,0.15,0.4,0.5,0.15,0.05,150,0.35,120,7000,1.0,0.75,1]],[1,1,1,1,1,1],[1,0.5,0.5],0.7],["Glacier",[[0.65,9,0.5,0.4,0.0,0,0.1,25,0.05,300,20000,1.0,0.8,1],[0.55,5.5,0.1,0.7,0.45,0.35,0.25,30,0.55,80,8000,1.0,0.85,1],[0.95,20,0.6,0,0,0,0.15,70,0,100,20000,1.0,0.8,2],[1.0,15,0.3,0.1,0.05,0.0,0.4,160,0.2,250,17000,1.0,0.75,1],[0.75,12,0.05,0.15,0.75,0.45,0.15,45,0.55,40,3000,1.0,0.8,19],[0.95,14,0.2,0.25,0.35,0.05,0.15,120,0.2,180,10000,1.0,0.75,1]],[0,0,1,0,0,1],[0,0.5,0.5],0.5]]};
+const pct=v=>Math.round(v*100)+' %';
+const KEYS=['size','decay','shimmer','mod','dark','mud','raum','pre','damping','lowcut','highcut','width','level'];
+const SHAPE_CATS=["Classic", "Solids", "Curved & Impossible", "Fractals", "Conjectures"];
+const SHP=[["Box",0,"M -8.0 -8.0 L 8.0 -8.0 L 8.0 8.0 L -8.0 8.0 Z"],["Hall",0,"M -11.0 -5.0 L 11.0 -5.0 L 11.0 5.0 L -11.0 5.0 Z"],["Dome",0,"M -10.0 4.0 L -9.9 2.4 L -9.5 0.9 L -8.9 -0.5 L -8.1 -1.9 L -7.1 -3.1 L -5.9 -4.1 L -4.5 -4.9 L -3.1 -5.5 L -1.6 -5.9 L -0.0 -6.0 L 1.6 -5.9 L 3.1 -5.5 L 4.5 -4.9 L 5.9 -4.1 L 7.1 -3.1 L 8.1 -1.9 L 8.9 -0.5 L 9.5 0.9 L 9.9 2.4 L 10.0 4.0 M -10.0 4.0 L 10.0 4.0"],["Tunnel",0,"M -9.5 -3.0 L 9.5 -3.0 M -9.5 3.0 L 9.5 3.0 M -9.5 3.0 L -9.9 2.9 L -10.2 2.6 L -10.6 2.1 L -10.8 1.5 L -10.9 0.8 L -11.0 0.0 L -10.9 -0.8 L -10.8 -1.5 L -10.6 -2.1 L -10.2 -2.6 L -9.9 -2.9 L -9.5 -3.0 M 9.5 -3.0 L 9.9 -2.9 L 10.2 -2.6 L 10.6 -2.1 L 10.8 -1.5 L 10.9 -0.8 L 11.0 0.0 L 10.9 0.8 L 10.8 1.5 L 10.6 2.1 L 10.2 2.6 L 9.9 2.9 L 9.5 3.0"],["Cylinder",1,"M 7.0 -7.0 L 6.8 -6.4 L 6.3 -5.9 L 5.5 -5.4 L 4.4 -5.0 L 3.0 -4.7 L 1.6 -4.6 L 0.0 -4.5 L -1.6 -4.6 L -3.0 -4.7 L -4.4 -5.0 L -5.5 -5.4 L -6.3 -5.9 L -6.8 -6.4 L -7.0 -7.0 L -6.8 -7.6 L -6.3 -8.1 L -5.5 -8.6 L -4.4 -9.0 L -3.0 -9.3 L -1.6 -9.4 L -0.0 -9.5 L 1.6 -9.4 L 3.0 -9.3 L 4.4 -9.0 L 5.5 -8.6 L 6.3 -8.1 L 6.8 -7.6 Z M -7.0 -7.0 L -7.0 7.0 M 7.0 -7.0 L 7.0 7.0 M 7.0 7.0 L 6.8 7.6 L 6.3 8.1 L 5.5 8.6 L 4.4 9.0 L 3.0 9.3 L 1.6 9.4 L 0.0 9.5 L -1.6 9.4 L -3.0 9.3 L -4.4 9.0 L -5.5 8.6 L -6.3 8.1 L -6.8 7.6 L -7.0 7.0"],["Pyramid",1,"M -10.0 6.0 L 4.0 9.0 L 10.0 4.0 L -4.0 1.0 Z M 0.0 -10.0 L -10.0 6.0 M 0.0 -10.0 L 4.0 9.0 M 0.0 -10.0 L 10.0 4.0 M 0.0 -10.0 L -4.0 1.0"],["Tetrahedron",1,"M 0.0 -10.0 L -9.5 7.0 L 9.5 7.0 Z M 0.0 -10.0 L 1.5 2.0 M -9.5 7.0 L 1.5 2.0 M 9.5 7.0 L 1.5 2.0"],["Octahedron",1,"M 0.0 -11.0 L -10.0 0.0 L 0.0 11.0 L 10.0 0.0 Z M -10.0 0.0 L -3.0 2.5 L 10.0 0.0 M 0.0 -11.0 L -3.0 2.5 L 0.0 11.0 M -10.0 0.0 L 3.0 -2.5 L 10.0 0.0 M 0.0 -11.0 L 3.0 -2.5 L 0.0 11.0"],["Dodecahedron",1,"M 0.0 -10.5 L 6.2 -8.5 L 10.0 -3.2 L 10.0 3.2 L 6.2 8.5 L 0.0 10.5 L -6.2 8.5 L -10.0 3.2 L -10.0 -3.2 L -6.2 -8.5 Z M 0.0 -5.2 L 4.9 -1.6 L 3.1 4.2 L -3.1 4.2 L -4.9 -1.6 Z M 0.0 -5.2 L 0.0 -10.5 M 4.9 -1.6 L 10.0 -3.2 M 3.1 4.2 L 6.2 8.5 M -3.1 4.2 L -6.2 8.5 M -4.9 -1.6 L -10.0 -3.2"],["Icosahedron",1,"M 0.0 -10.5 L 9.1 -5.2 L 9.1 5.2 L 0.0 10.5 L -9.1 5.3 L -9.1 -5.3 Z M 0.0 5.2 L -4.5 -2.6 L 4.5 -2.6 Z M 0.0 5.2 L 0.0 10.5 M 0.0 5.2 L -9.1 5.3 M 0.0 5.2 L 9.1 5.2 M -4.5 -2.6 L -9.1 -5.3 M -4.5 -2.6 L -9.1 5.3 M -4.5 -2.6 L 0.0 -10.5 M 4.5 -2.6 L 9.1 -5.2 M 4.5 -2.6 L 0.0 -10.5 M 4.5 -2.6 L 9.1 5.2"],["Sphere",1,"M 10.0 0.0 L 9.7 2.2 L 9.0 4.3 L 7.8 6.2 L 6.2 7.8 L 4.3 9.0 L 2.2 9.7 L 0.0 10.0 L -2.2 9.7 L -4.3 9.0 L -6.2 7.8 L -7.8 6.2 L -9.0 4.3 L -9.7 2.2 L -10.0 0.0 L -9.7 -2.2 L -9.0 -4.3 L -7.8 -6.2 L -6.2 -7.8 L -4.3 -9.0 L -2.2 -9.7 L -0.0 -10.0 L 2.2 -9.7 L 4.3 -9.0 L 6.2 -7.8 L 7.8 -6.2 L 9.0 -4.3 L 9.7 -2.2 Z M 10.0 0.0 L 9.7 0.7 L 9.0 1.4 L 7.8 2.0 L 6.2 2.5 L 4.3 2.9 L 2.2 3.1 L 0.0 3.2 L -2.2 3.1 L -4.3 2.9 L -6.2 2.5 L -7.8 2.0 L -9.0 1.4 L -9.7 0.7 L -10.0 0.0 L -9.7 -0.7 L -9.0 -1.4 L -7.8 -2.0 L -6.2 -2.5 L -4.3 -2.9 L -2.2 -3.1 L -0.0 -3.2 L 2.2 -3.1 L 4.3 -2.9 L 6.2 -2.5 L 7.8 -2.0 L 9.0 -1.4 L 9.7 -0.7 Z M 3.6 0.0 L 3.5 2.2 L 3.2 4.3 L 2.8 6.2 L 2.2 7.8 L 1.6 9.0 L 0.8 9.7 L 0.0 10.0 L -0.8 9.7 L -1.6 9.0 L -2.2 7.8 L -2.8 6.2 L -3.2 4.3 L -3.5 2.2 L -3.6 0.0 L -3.5 -2.2 L -3.2 -4.3 L -2.8 -6.2 L -2.2 -7.8 L -1.6 -9.0 L -0.8 -9.7 L -0.0 -10.0 L 0.8 -9.7 L 1.6 -9.0 L 2.2 -7.8 L 2.8 -6.2 L 3.2 -4.3 L 3.5 -2.2 Z"],["Torus",1,"M 11.0 0.0 L 10.7 1.4 L 9.9 2.8 L 8.6 4.1 L 6.9 5.1 L 4.8 5.9 L 2.4 6.3 L 0.0 6.5 L -2.4 6.3 L -4.8 5.9 L -6.9 5.1 L -8.6 4.1 L -9.9 2.8 L -10.7 1.4 L -11.0 0.0 L -10.7 -1.4 L -9.9 -2.8 L -8.6 -4.1 L -6.9 -5.1 L -4.8 -5.9 L -2.4 -6.3 L -0.0 -6.5 L 2.4 -6.3 L 4.8 -5.9 L 6.9 -5.1 L 8.6 -4.1 L 9.9 -2.8 L 10.7 -1.4 Z M 4.2 -0.8 L 4.1 -0.5 L 3.9 -0.2 L 3.5 0.1 L 3.0 0.3 L 2.3 0.5 L 1.6 0.7 L 0.8 0.8 L 0.0 0.8 L -0.8 0.8 L -1.6 0.7 L -2.3 0.5 L -3.0 0.3 L -3.5 0.1 L -3.9 -0.2 L -4.1 -0.5 L -4.2 -0.8 M -3.2 0.6 L -3.1 0.3 L -2.9 0.1 L -2.5 -0.1 L -2.0 -0.3 L -1.4 -0.5 L -0.7 -0.6 L -0.0 -0.6 L 0.7 -0.6 L 1.4 -0.5 L 2.0 -0.3 L 2.5 -0.1 L 2.9 0.1 L 3.1 0.3 L 3.2 0.6"],["Whispering Gallery",2,"M 11.0 0.0 L 10.7 1.6 L 9.9 3.0 L 8.6 4.4 L 6.9 5.5 L 4.8 6.3 L 2.4 6.8 L 0.0 7.0 L -2.4 6.8 L -4.8 6.3 L -6.9 5.5 L -8.6 4.4 L -9.9 3.0 L -10.7 1.6 L -11.0 0.0 L -10.7 -1.6 L -9.9 -3.0 L -8.6 -4.4 L -6.9 -5.5 L -4.8 -6.3 L -2.4 -6.8 L -0.0 -7.0 L 2.4 -6.8 L 4.8 -6.3 L 6.9 -5.5 L 8.6 -4.4 L 9.9 -3.0 L 10.7 -1.6 Z M -5.4 0.0 L -5.7 0.6 L -6.3 0.9 L -6.9 0.6 L -7.2 0.0 L -6.9 -0.6 L -6.3 -0.9 L -5.7 -0.6 Z M 7.2 0.0 L 6.9 0.6 L 6.3 0.9 L 5.7 0.6 L 5.4 0.0 L 5.7 -0.6 L 6.3 -0.9 L 6.9 -0.6 Z M -6.3 0.0 L -2.0 -6.7 L 6.3 0.0 M -6.3 0.0 L 3.0 6.6 L 6.3 0.0"],["Mobius Strip",2,"M 0.0 0.0 L 1.3 1.1 L 2.6 2.2 L 3.8 3.1 L 5.0 3.8 L 6.1 4.3 L 7.1 4.4 L 7.9 4.3 L 8.7 3.8 L 9.2 3.1 L 9.7 2.2 L 9.9 1.1 L 10.0 0.0 L 9.9 -1.1 L 9.7 -2.2 L 9.2 -3.1 L 8.7 -3.8 L 7.9 -4.3 L 7.1 -4.4 L 6.1 -4.3 L 5.0 -3.8 L 3.8 -3.1 L 2.6 -2.2 L 1.3 -1.1 L 0.0 -0.0 L -1.3 1.1 L -2.6 2.2 L -3.8 3.1 L -5.0 3.8 L -6.1 4.3 L -7.1 4.4 L -7.9 4.3 L -8.7 3.8 L -9.2 3.1 L -9.7 2.2 L -9.9 1.1 L -10.0 0.0 L -9.9 -1.1 L -9.7 -2.2 L -9.2 -3.1 L -8.7 -3.8 L -7.9 -4.3 L -7.1 -4.4 L -6.1 -4.3 L -5.0 -3.8 L -3.8 -3.1 L -2.6 -2.2 L -1.3 -1.1 Z M 0.0 1.2 L 0.8 1.9 L 1.7 2.4 L 2.5 2.9 L 3.2 3.3 L 4.0 3.4 L 4.6 3.4 L 5.2 3.2 L 5.6 2.8 L 6.0 2.3 L 6.3 1.6 L 6.4 0.8 L 6.5 0.0 L 6.4 -0.8 L 6.3 -1.6 L 6.0 -2.3 L 5.6 -2.8 L 5.2 -3.2 L 4.6 -3.4 L 4.0 -3.4 L 3.2 -3.3 L 2.5 -2.9 L 1.7 -2.4 L 0.8 -1.9 L 0.0 -1.2 L -0.8 -0.5 L -1.7 0.1 L -2.5 0.7 L -3.2 1.2 L -4.0 1.5 L -4.6 1.7 L -5.2 1.7 L -5.6 1.6 L -6.0 1.4 L -6.3 1.0 L -6.4 0.5 L -6.5 0.0 L -6.4 -0.5 L -6.3 -1.0 L -6.0 -1.4 L -5.6 -1.6 L -5.2 -1.7 L -4.6 -1.7 L -4.0 -1.5 L -3.3 -1.2 L -2.5 -0.7 L -1.7 -0.1 L -0.8 0.5 Z"],["Klein Bottle",2,"M 4.5 4.0 L 4.3 5.4 L 3.8 6.8 L 3.0 8.1 L 1.9 9.1 L 0.5 9.9 L -0.9 10.3 L -2.5 10.5 L -4.1 10.3 L -5.5 9.9 L -6.9 9.1 L -8.0 8.1 L -8.8 6.8 L -9.3 5.4 L -9.5 4.0 L -9.3 2.6 L -8.8 1.2 L -8.0 -0.1 L -6.9 -1.1 L -5.5 -1.9 L -4.1 -2.3 L -2.5 -2.5 L -0.9 -2.3 L 0.5 -1.9 L 1.9 -1.1 L 3.0 -0.1 L 3.8 1.2 L 4.3 2.6 Z M -4.2 -2.0 L -4.2 -3.3 L -4.0 -4.4 L -3.7 -5.4 L -3.2 -6.4 L -2.7 -7.2 L -2.0 -7.9 L -1.3 -8.5 L -0.5 -9.0 L 0.3 -9.4 L 1.2 -9.7 L 2.1 -9.8 L 3.0 -9.9 L 3.9 -9.8 L 4.8 -9.7 L 5.6 -9.4 L 6.5 -9.0 L 7.2 -8.5 L 8.0 -7.9 L 8.6 -7.2 L 9.1 -6.4 L 9.5 -5.4 L 9.8 -4.4 L 10.0 -3.3 L 10.0 -2.0 L 9.9 -0.9 L 9.7 0.1 L 9.5 1.1 L 9.2 1.9 L 8.8 2.6 L 8.3 3.2 L 7.8 3.7 L 7.3 4.1 L 6.7 4.4 L 6.1 4.6 L 5.5 4.8 L 4.9 4.8 L 4.2 4.7 L 3.6 4.6 M -0.8 -2.2 L -0.8 -3.0 L -0.7 -3.7 L -0.5 -4.4 L -0.3 -5.0 L 0.0 -5.5 L 0.4 -5.9 L 0.8 -6.3 L 1.2 -6.6 L 1.6 -6.9 L 2.1 -7.1 L 2.6 -7.2 L 3.1 -7.2 L 3.6 -7.2 L 4.1 -7.1 L 4.6 -6.9 L 5.1 -6.6 L 5.5 -6.3 L 5.9 -5.9 L 6.3 -5.4 L 6.6 -4.9 L 6.8 -4.3 L 7.0 -3.6 L 7.2 -2.8 L 7.2 -2.0 L 7.1 -1.3 L 7.0 -0.6 L 6.9 -0.1 L 6.7 0.4 L 6.5 0.9 L 6.3 1.2 L 6.0 1.6 L 5.7 1.8 L 5.5 2.0 L 5.1 2.2 L 4.8 2.2 L 4.5 2.3 L 4.1 2.3 L 3.8 2.2 M 4.4 3.4 L 4.3 4.2 L 3.9 4.6 L 3.5 4.6 L 3.1 4.2 L 3.0 3.4 L 3.1 2.6 L 3.5 2.2 L 3.9 2.2 L 4.3 2.6 Z"],["Hyperbolic Space",2,"M 10.5 0.0 L 10.3 2.0 L 9.7 4.0 L 8.7 5.8 L 7.4 7.4 L 5.8 8.7 L 4.0 9.7 L 2.0 10.3 L 0.0 10.5 L -2.0 10.3 L -4.0 9.7 L -5.8 8.7 L -7.4 7.4 L -8.7 5.8 L -9.7 4.0 L -10.3 2.0 L -10.5 0.0 L -10.3 -2.0 L -9.7 -4.0 L -8.7 -5.8 L -7.4 -7.4 L -5.8 -8.7 L -4.0 -9.7 L -2.0 -10.3 L -0.0 -10.5 L 2.0 -10.3 L 4.0 -9.7 L 5.8 -8.7 L 7.4 -7.4 L 8.7 -5.8 L 9.7 -4.0 L 10.3 -2.0 Z M 0.0 -10.5 L 0.0 -9.2 L 0.1 -8.0 L 0.2 -6.7 L 0.4 -5.4 L 0.6 -4.2 L 0.9 -3.0 L 1.2 -1.7 L 1.6 -0.5 L 2.0 0.7 L 2.5 1.9 L 3.0 3.0 L 3.5 4.2 L 4.1 5.3 L 4.8 6.4 L 5.4 7.5 L 6.2 8.5 M 10.0 -3.2 L 8.8 -2.8 L 7.6 -2.4 L 6.4 -1.9 L 5.3 -1.3 L 4.2 -0.7 L 3.1 -0.1 L 2.0 0.6 L 1.0 1.3 L -0.0 2.1 L -1.0 2.9 L -2.0 3.8 L -2.9 4.6 L -3.8 5.6 L -4.6 6.5 L -5.4 7.5 L -6.2 8.5 M 6.2 8.5 L 5.4 7.5 L 4.6 6.5 L 3.8 5.6 L 2.9 4.6 L 2.0 3.8 L 1.0 2.9 L 0.0 2.1 L -1.0 1.3 L -2.0 0.6 L -3.1 -0.1 L -4.2 -0.7 L -5.3 -1.3 L -6.4 -1.9 L -7.6 -2.4 L -8.8 -2.8 L -10.0 -3.2 M -6.2 8.5 L -5.4 7.5 L -4.8 6.4 L -4.1 5.3 L -3.5 4.2 L -3.0 3.0 L -2.5 1.9 L -2.0 0.7 L -1.6 -0.5 L -1.2 -1.7 L -0.9 -3.0 L -0.6 -4.2 L -0.4 -5.4 L -0.2 -6.7 L -0.1 -8.0 L -0.0 -9.2 L -0.0 -10.5 M -10.0 -3.2 L -8.8 -2.9 L -7.5 -2.6 L -6.3 -2.3 L -5.1 -2.1 L -3.8 -1.9 L -2.5 -1.8 L -1.3 -1.7 L -0.0 -1.7 L 1.3 -1.7 L 2.5 -1.8 L 3.8 -1.9 L 5.1 -2.1 L 6.3 -2.3 L 7.5 -2.6 L 8.8 -2.9 L 10.0 -3.2"],["Spiral Staircase",2,"M -4.3 0.0 L -4.2 1.2 L -4.2 2.4 L -4.4 3.5 L -4.7 4.5 L -5.1 5.2 L -5.5 5.7 L -6.0 6.0 L -6.5 6.0 L -7.0 5.7 L -7.4 5.2 L -7.8 4.5 L -8.1 3.5 L -8.3 2.4 L -8.3 1.2 L -8.2 0.0 L -8.0 -1.2 L -7.6 -2.4 L -7.1 -3.5 L -6.5 -4.5 L -5.8 -5.2 L -5.0 -5.7 L -4.2 -6.0 L -3.3 -6.0 L -2.5 -5.7 L -1.7 -5.2 L -1.0 -4.5 L -0.4 -3.5 L 0.1 -2.4 L 0.5 -1.2 L 0.7 -0.0 L 0.8 1.2 L 0.8 2.4 L 0.6 3.5 L 0.3 4.5 L -0.1 5.2 L -0.5 5.7 L -1.0 6.0 L -1.5 6.0 L -2.0 5.7 L -2.4 5.2 L -2.8 4.5 L -3.1 3.5 L -3.3 2.4 L -3.3 1.2 L -3.2 0.0 L -3.0 -1.2 L -2.6 -2.4 L -2.1 -3.5 L -1.5 -4.5 L -0.8 -5.2 L 0.0 -5.7 L 0.8 -6.0 L 1.7 -6.0 L 2.5 -5.7 L 3.3 -5.2 L 4.0 -4.5 L 4.6 -3.5 L 5.1 -2.4 L 5.5 -1.2 L 5.7 -0.0 L 5.8 1.2 L 5.8 2.4 L 5.6 3.5 L 5.3 4.5 L 4.9 5.2 L 4.5 5.7 L 4.0 6.0 L 3.5 6.0 L 3.0 5.7 L 2.6 5.2 L 2.2 4.5 L 1.9 3.5 L 1.7 2.4 L 1.7 1.2 L 1.8 0.0 L 2.0 -1.2 L 2.4 -2.4 L 2.9 -3.5 L 3.5 -4.5 L 4.2 -5.2 L 5.0 -5.7 L 5.8 -6.0 L 6.7 -6.0 L 7.5 -5.7 L 8.3 -5.2 L 9.0 -4.5 L 9.6 -3.5 L 10.1 -2.4 L 10.5 -1.2 L 10.7 -0.0"],["Tesseract",2,"M -9.5 -9.5 L 9.5 -9.5 L 9.5 9.5 L -9.5 9.5 Z M -4.2 -4.2 L 4.2 -4.2 L 4.2 4.2 L -4.2 4.2 Z M -9.5 -9.5 L -4.2 -4.2 M 9.5 -9.5 L 4.2 -4.2 M 9.5 9.5 L 4.2 4.2 M -9.5 9.5 L -4.2 4.2"],["Penrose Triangle",2,"M 0.0 -11.0 L 7.8 2.5 M -1.7 -8.0 L 2.6 -0.5 M -1.7 -2.0 L -0.9 -0.5 M 7.8 2.5 L 9.5 5.5 M 9.5 5.5 L -6.1 5.5 M 7.8 2.5 L -0.9 2.5 M 2.6 -0.5 L 0.9 -0.5 M -6.1 5.5 L -9.5 5.5 M -9.5 5.5 L -1.7 -8.0 M -6.1 5.5 L -1.7 -2.0 M -0.9 2.5 L 0.0 1.0 M -1.7 -8.0 L 0.0 -11.0"],["Menger Sponge",3,"M -10.5 -10.5 L 10.5 -10.5 L 10.5 10.5 L -10.5 10.5 Z M -3.5 -3.5 L 3.5 -3.5 L 3.5 3.5 L -3.5 3.5 Z M -8.2 -8.2 L -5.8 -8.2 L -5.8 -5.8 L -8.2 -5.8 Z M -8.2 -1.1 L -5.8 -1.1 L -5.8 1.1 L -8.2 1.1 Z M -8.2 5.8 L -5.8 5.8 L -5.8 8.2 L -8.2 8.2 Z M -1.1 -8.2 L 1.1 -8.2 L 1.1 -5.8 L -1.1 -5.8 Z M -1.1 5.8 L 1.1 5.8 L 1.1 8.2 L -1.1 8.2 Z M 5.8 -8.2 L 8.2 -8.2 L 8.2 -5.8 L 5.8 -5.8 Z M 5.8 -1.1 L 8.2 -1.1 L 8.2 1.1 L 5.8 1.1 Z M 5.8 5.8 L 8.2 5.8 L 8.2 8.2 L 5.8 8.2 Z"],["Sierpinski Triangle",3,"M 0.0 -10.5 L -2.8 -5.6 L 2.8 -5.6 Z M -2.8 -5.6 L -5.5 -0.8 L 0.0 -0.8 Z M 2.8 -5.6 L 0.0 -0.8 L 5.5 -0.8 Z M -5.5 -0.8 L -8.2 4.1 L -2.8 4.1 Z M -8.2 4.1 L -11.0 9.0 L -5.5 9.0 Z M -2.8 4.1 L -5.5 9.0 L 0.0 9.0 Z M 5.5 -0.8 L 2.8 4.1 L 8.2 4.1 Z M 2.8 4.1 L 0.0 9.0 L 5.5 9.0 Z M 8.2 4.1 L 5.5 9.0 L 11.0 9.0 Z"],["Koch Snowflake",3,"M 0.0 -10.5 L 0.3 -9.9 L 1.0 -9.9 L 0.7 -9.3 L 1.0 -8.8 L 1.7 -8.8 L 2.0 -9.3 L 2.4 -8.8 L 3.0 -8.8 L 2.7 -8.2 L 3.0 -7.6 L 2.4 -7.6 L 2.0 -7.0 L 2.4 -6.4 L 3.0 -6.4 L 2.7 -5.8 L 3.0 -5.3 L 3.7 -5.3 L 4.0 -5.8 L 4.4 -5.3 L 5.1 -5.3 L 5.4 -5.8 L 5.1 -6.4 L 5.7 -6.4 L 6.1 -7.0 L 6.4 -6.4 L 7.1 -6.4 L 6.7 -5.8 L 7.1 -5.3 L 7.7 -5.3 L 8.1 -5.8 L 8.4 -5.3 L 9.1 -5.3 L 8.8 -4.7 L 9.1 -4.1 L 8.4 -4.1 L 8.1 -3.5 L 8.4 -2.9 L 9.1 -2.9 L 8.8 -2.3 L 9.1 -1.8 L 8.4 -1.8 L 8.1 -1.2 L 7.7 -1.8 L 7.1 -1.8 L 6.7 -1.2 L 7.1 -0.6 L 6.4 -0.6 L 6.1 -0.0 L 6.4 0.6 L 7.1 0.6 L 6.7 1.2 L 7.1 1.7 L 7.7 1.7 L 8.1 1.2 L 8.4 1.7 L 9.1 1.7 L 8.8 2.3 L 9.1 2.9 L 8.4 2.9 L 8.1 3.5 L 8.4 4.1 L 9.1 4.1 L 8.8 4.7 L 9.1 5.2 L 8.4 5.2 L 8.1 5.8 L 7.7 5.2 L 7.1 5.2 L 6.7 5.8 L 7.1 6.4 L 6.4 6.4 L 6.1 7.0 L 5.7 6.4 L 5.1 6.4 L 5.4 5.8 L 5.1 5.2 L 4.4 5.2 L 4.0 5.8 L 3.7 5.2 L 3.0 5.2 L 2.7 5.8 L 3.0 6.4 L 2.4 6.4 L 2.0 7.0 L 2.4 7.6 L 3.0 7.6 L 2.7 8.2 L 3.0 8.8 L 2.4 8.8 L 2.0 9.3 L 1.7 8.8 L 1.0 8.8 L 0.7 9.3 L 1.0 9.9 L 0.3 9.9 L -0.0 10.5 L -0.3 9.9 L -1.0 9.9 L -0.7 9.3 L -1.0 8.8 L -1.7 8.8 L -2.0 9.3 L -2.4 8.8 L -3.0 8.8 L -2.7 8.2 L -3.0 7.6 L -2.4 7.6 L -2.0 7.0 L -2.4 6.4 L -3.0 6.4 L -2.7 5.8 L -3.0 5.3 L -3.7 5.3 L -4.0 5.8 L -4.4 5.3 L -5.1 5.3 L -5.4 5.8 L -5.1 6.4 L -5.7 6.4 L -6.1 7.0 L -6.4 6.4 L -7.1 6.4 L -6.7 5.8 L -7.1 5.3 L -7.7 5.3 L -8.1 5.8 L -8.4 5.3 L -9.1 5.3 L -8.8 4.7 L -9.1 4.1 L -8.4 4.1 L -8.1 3.5 L -8.4 2.9 L -9.1 2.9 L -8.8 2.3 L -9.1 1.8 L -8.4 1.8 L -8.1 1.2 L -7.7 1.8 L -7.1 1.8 L -6.7 1.2 L -7.1 0.6 L -6.4 0.6 L -6.1 0.0 L -6.4 -0.6 L -7.1 -0.6 L -6.7 -1.2 L -7.1 -1.7 L -7.7 -1.7 L -8.1 -1.2 L -8.4 -1.7 L -9.1 -1.7 L -8.8 -2.3 L -9.1 -2.9 L -8.4 -2.9 L -8.1 -3.5 L -8.4 -4.1 L -9.1 -4.1 L -8.8 -4.7 L -9.1 -5.2 L -8.4 -5.2 L -8.1 -5.8 L -7.7 -5.2 L -7.1 -5.2 L -6.7 -5.8 L -7.1 -6.4 L -6.4 -6.4 L -6.1 -7.0 L -5.7 -6.4 L -5.1 -6.4 L -5.4 -5.8 L -5.1 -5.2 L -4.4 -5.2 L -4.0 -5.8 L -3.7 -5.2 L -3.0 -5.2 L -2.7 -5.8 L -3.0 -6.4 L -2.4 -6.4 L -2.0 -7.0 L -2.4 -7.6 L -3.0 -7.6 L -2.7 -8.2 L -3.0 -8.8 L -2.4 -8.8 L -2.0 -9.3 L -1.7 -8.8 L -1.0 -8.8 L -0.7 -9.3 L -1.0 -9.9 L -0.3 -9.9 Z"],["Golden Spiral",3,"M 2.5 -0.5 L 2.5 -0.4 L 2.5 -0.3 L 2.5 -0.2 L 2.5 -0.1 L 2.5 0.1 L 2.5 0.2 L 2.4 0.3 L 2.4 0.4 L 2.3 0.5 L 2.2 0.6 L 2.1 0.7 L 2.0 0.8 L 1.9 0.9 L 1.8 1.0 L 1.6 1.1 L 1.5 1.1 L 1.3 1.2 L 1.1 1.2 L 0.9 1.2 L 0.7 1.2 L 0.5 1.1 L 0.3 1.1 L 0.2 1.0 L -0.0 0.9 L -0.2 0.8 L -0.4 0.6 L -0.6 0.5 L -0.7 0.3 L -0.9 0.1 L -1.0 -0.1 L -1.1 -0.4 L -1.2 -0.7 L -1.2 -0.9 L -1.2 -1.2 L -1.2 -1.5 L -1.2 -1.8 L -1.1 -2.1 L -1.0 -2.5 L -0.9 -2.8 L -0.7 -3.1 L -0.5 -3.4 L -0.3 -3.7 L 0.0 -3.9 L 0.3 -4.2 L 0.7 -4.4 L 1.0 -4.6 L 1.4 -4.7 L 1.9 -4.8 L 2.3 -4.9 L 2.8 -4.9 L 3.3 -4.9 L 3.8 -4.8 L 4.3 -4.7 L 4.8 -4.5 L 5.3 -4.3 L 5.8 -4.0 L 6.3 -3.7 L 6.7 -3.2 L 7.2 -2.8 L 7.5 -2.3 L 7.9 -1.7 L 8.2 -1.1 L 8.4 -0.4 L 8.6 0.3 L 8.7 1.1 L 8.7 1.9 L 8.6 2.7 L 8.5 3.5 L 8.3 4.3 L 7.9 5.1 L 7.5 5.9 M -11.0 -6.8 L 11.0 -6.8 L 11.0 6.8 L -11.0 6.8 Z"],["Kepler Conjecture",4,"M 3.4 0.0 L 3.1 1.3 L 2.4 2.4 L 1.3 3.1 L 0.0 3.4 L -1.3 3.1 L -2.4 2.4 L -3.1 1.3 L -3.4 0.0 L -3.1 -1.3 L -2.4 -2.4 L -1.3 -3.1 L -0.0 -3.4 L 1.3 -3.1 L 2.4 -2.4 L 3.1 -1.3 Z M 10.6 0.0 L 10.3 1.3 L 9.6 2.4 L 8.5 3.1 L 7.2 3.4 L 5.9 3.1 L 4.8 2.4 L 4.1 1.3 L 3.8 0.0 L 4.1 -1.3 L 4.8 -2.4 L 5.9 -3.1 L 7.2 -3.4 L 8.5 -3.1 L 9.6 -2.4 L 10.3 -1.3 Z M 7.0 6.2 L 6.7 7.5 L 6.0 8.6 L 4.9 9.4 L 3.6 9.6 L 2.3 9.4 L 1.2 8.6 L 0.5 7.5 L 0.2 6.2 L 0.5 4.9 L 1.2 3.8 L 2.3 3.1 L 3.6 2.8 L 4.9 3.1 L 6.0 3.8 L 6.7 4.9 Z M -0.2 6.2 L -0.5 7.5 L -1.2 8.6 L -2.3 9.4 L -3.6 9.6 L -4.9 9.4 L -6.0 8.6 L -6.7 7.5 L -7.0 6.2 L -6.7 4.9 L -6.0 3.8 L -4.9 3.1 L -3.6 2.8 L -2.3 3.1 L -1.2 3.8 L -0.5 4.9 Z M -3.8 0.0 L -4.1 1.3 L -4.8 2.4 L -5.9 3.1 L -7.2 3.4 L -8.5 3.1 L -9.6 2.4 L -10.3 1.3 L -10.6 0.0 L -10.3 -1.3 L -9.6 -2.4 L -8.5 -3.1 L -7.2 -3.4 L -5.9 -3.1 L -4.8 -2.4 L -4.1 -1.3 Z M -0.2 -6.2 L -0.5 -4.9 L -1.2 -3.8 L -2.3 -3.1 L -3.6 -2.8 L -4.9 -3.1 L -6.0 -3.8 L -6.7 -4.9 L -7.0 -6.2 L -6.7 -7.5 L -6.0 -8.6 L -4.9 -9.4 L -3.6 -9.6 L -2.3 -9.4 L -1.2 -8.6 L -0.5 -7.5 Z M 7.0 -6.2 L 6.7 -4.9 L 6.0 -3.8 L 4.9 -3.1 L 3.6 -2.8 L 2.3 -3.1 L 1.2 -3.8 L 0.5 -4.9 L 0.2 -6.2 L 0.5 -7.5 L 1.2 -8.6 L 2.3 -9.4 L 3.6 -9.6 L 4.9 -9.4 L 6.0 -8.6 L 6.7 -7.5 Z"],["Poincare Conjecture",4,"M 10.0 0.0 L 9.7 2.2 L 9.0 4.3 L 7.8 6.2 L 6.2 7.8 L 4.3 9.0 L 2.2 9.7 L 0.0 10.0 L -2.2 9.7 L -4.3 9.0 L -6.2 7.8 L -7.8 6.2 L -9.0 4.3 L -9.7 2.2 L -10.0 0.0 L -9.7 -2.2 L -9.0 -4.3 L -7.8 -6.2 L -6.2 -7.8 L -4.3 -9.0 L -2.2 -9.7 L -0.0 -10.0 L 2.2 -9.7 L 4.3 -9.0 L 6.2 -7.8 L 7.8 -6.2 L 9.0 -4.3 L 9.7 -2.2 Z M 8.0 -1.0 L 7.7 -0.1 L 6.8 0.8 L 5.3 1.4 L 3.5 1.9 L 1.5 2.0 L -0.5 1.9 L -2.3 1.4 L -3.8 0.8 L -4.7 -0.1 L -5.0 -1.0 L -4.7 -1.9 L -3.8 -2.8 L -2.3 -3.4 L -0.5 -3.9 L 1.5 -4.0 L 3.5 -3.9 L 5.3 -3.4 L 6.8 -2.8 L 7.7 -1.9 Z M 5.9 -1.4 L 5.6 -0.8 L 4.9 -0.3 L 3.8 -0.0 L 2.5 0.1 L 1.2 -0.0 L 0.1 -0.3 L -0.6 -0.8 L -0.9 -1.4 L -0.6 -2.0 L 0.1 -2.5 L 1.2 -2.8 L 2.5 -2.9 L 3.8 -2.8 L 4.9 -2.5 L 5.6 -2.0 Z M 4.2 -1.6 L 4.0 -1.3 L 3.4 -1.1 L 2.8 -1.1 L 2.2 -1.3 L 2.0 -1.6 L 2.2 -1.9 L 2.8 -2.1 L 3.4 -2.1 L 4.0 -1.9 Z"],["Collatz Conjecture",4,"M -11.0 0.1 L -9.6 -5.4 L -8.2 -2.0 L -6.9 -7.5 L -5.5 -4.1 L -4.1 -9.5 L -2.8 -6.2 L -1.4 -2.8 L 0.0 -8.2 L 1.4 -4.9 L 2.8 -1.6 L 4.1 1.8 L 5.5 -3.8 L 6.9 -0.5 L 8.2 2.8 L 9.6 6.2 L 11.0 9.5"],["Riemann Hypothesis",4,"M 0.0 -11.0 L 0.0 11.0 M 0.0 -10.0 L 1.9 -9.5 L 3.6 -9.0 L 4.7 -8.5 L 5.0 -8.0 L 4.4 -7.5 L 2.9 -7.0 L 0.9 -6.5 L -1.3 -6.0 L -3.3 -5.5 L -4.7 -5.0 L -5.0 -4.5 L -4.2 -4.0 L -2.4 -3.5 L -0.0 -3.0 L 2.4 -2.5 L 4.3 -2.0 L 5.0 -1.5 L 4.4 -1.0 L 2.6 -0.5 L 0.0 0.0 L -2.6 0.5 L -4.5 1.0 L -5.0 1.5 L -3.9 2.0 L -1.6 2.5 L 1.3 3.0 L 3.8 3.5 L 5.0 4.0 L 4.4 4.5 L 2.2 5.0 L -0.9 5.5 L -3.6 6.0 L -5.0 6.5 L -4.3 7.0 L -1.9 7.5 L 1.4 8.0 L 4.1 8.5 L 5.0 9.0 L 3.7 9.5 L 0.7 10.0 M 1.0 -8.7 L 0.7 -8.0 L 0.0 -7.7 L -0.7 -8.0 L -1.0 -8.7 L -0.7 -9.4 L -0.0 -9.7 L 0.7 -9.4 Z M 1.0 -4.5 L 0.7 -3.8 L 0.0 -3.5 L -0.7 -3.8 L -1.0 -4.5 L -0.7 -5.2 L -0.0 -5.5 L 0.7 -5.2 Z M 1.0 -2.1 L 0.7 -1.4 L 0.0 -1.1 L -0.7 -1.4 L -1.0 -2.1 L -0.7 -2.8 L -0.0 -3.1 L 0.7 -2.8 Z M 1.0 1.2 L 0.7 1.9 L 0.0 2.2 L -0.7 1.9 L -1.0 1.2 L -0.7 0.5 L -0.0 0.2 L 0.7 0.5 Z M 1.0 2.7 L 0.7 3.4 L 0.0 3.7 L -0.7 3.4 L -1.0 2.7 L -0.7 2.0 L -0.0 1.7 L 0.7 2.0 Z M 1.0 5.5 L 0.7 6.2 L 0.0 6.5 L -0.7 6.2 L -1.0 5.5 L -0.7 4.8 L -0.0 4.5 L 0.7 4.8 Z M 1.0 7.5 L 0.7 8.2 L 0.0 8.5 L -0.7 8.2 L -1.0 7.5 L -0.7 6.8 L -0.0 6.5 L 0.7 6.8 Z M 1.0 9.0 L 0.7 9.7 L 0.0 10.0 L -0.7 9.7 L -1.0 9.0 L -0.7 8.3 L -0.0 8.0 L 0.7 8.3 Z"],["Goldbach Conjecture",4,"M -11.0 10.0 L 11.0 10.0 M -10.0 10.0 L -10.0 6.9 M -9.0 6.9 L -9.3 7.6 L -10.0 7.9 L -10.7 7.6 L -11.0 6.9 L -10.7 6.2 L -10.0 5.9 L -9.3 6.2 Z M -8.3 10.0 L -8.3 4.8 M -7.3 4.8 L -7.6 5.5 L -8.3 5.8 L -9.0 5.5 L -9.3 4.8 L -9.0 4.1 L -8.3 3.8 L -7.6 4.1 Z M -6.7 10.0 L -6.7 4.8 M -5.7 4.8 L -6.0 5.5 L -6.7 5.8 L -7.4 5.5 L -7.7 4.8 L -7.4 4.1 L -6.7 3.8 L -6.0 4.1 Z M -5.0 10.0 L -5.0 4.8 M -4.0 4.8 L -4.3 5.5 L -5.0 5.8 L -5.7 5.5 L -6.0 4.8 L -5.7 4.1 L -5.0 3.8 L -4.3 4.1 Z M -3.3 10.0 L -3.3 -1.5 M -2.3 -1.5 L -2.6 -0.8 L -3.3 -0.5 L -4.0 -0.8 L -4.3 -1.5 L -4.0 -2.2 L -3.3 -2.5 L -2.6 -2.2 Z M -1.7 10.0 L -1.7 0.6 M -0.7 0.6 L -1.0 1.3 L -1.7 1.6 L -2.4 1.3 L -2.7 0.6 L -2.4 -0.1 L -1.7 -0.4 L -1.0 -0.1 Z M 0.0 10.0 L 0.0 4.8 M 1.0 4.8 L 0.7 5.5 L 0.0 5.8 L -0.7 5.5 L -1.0 4.8 L -0.7 4.1 L -0.0 3.8 L 0.7 4.1 Z M 1.7 10.0 L 1.7 -5.7 M 2.7 -5.7 L 2.4 -5.0 L 1.7 -4.7 L 1.0 -5.0 L 0.7 -5.7 L 1.0 -6.4 L 1.7 -6.7 L 2.4 -6.4 Z M 3.3 10.0 L 3.3 0.6 M 4.3 0.6 L 4.0 1.3 L 3.3 1.6 L 2.6 1.3 L 2.3 0.6 L 2.6 -0.1 L 3.3 -0.4 L 4.0 -0.1 Z M 5.0 10.0 L 5.0 2.7 M 6.0 2.7 L 5.7 3.4 L 5.0 3.7 L 4.3 3.4 L 4.0 2.7 L 4.3 2.0 L 5.0 1.7 L 5.7 2.0 Z M 6.7 10.0 L 6.7 -7.8 M 7.7 -7.8 L 7.4 -7.1 L 6.7 -6.8 L 6.0 -7.1 L 5.7 -7.8 L 6.0 -8.5 L 6.7 -8.8 L 7.4 -8.5 Z M 8.3 10.0 L 8.3 -3.6 M 9.3 -3.6 L 9.0 -2.9 L 8.3 -2.6 L 7.6 -2.9 L 7.3 -3.6 L 7.6 -4.3 L 8.3 -4.6 L 9.0 -4.3 Z M 10.0 10.0 L 10.0 2.7 M 11.0 2.7 L 10.7 3.4 L 10.0 3.7 L 9.3 3.4 L 9.0 2.7 L 9.3 2.0 L 10.0 1.7 L 10.7 2.0 Z"],["Twin Primes",4,"M -11.0 7.0 L 11.0 7.0 M -9.6 7.0 L -9.6 3.0 M -9.1 7.0 L -9.1 3.0 M -9.1 7.0 L -9.1 1.4 M -8.5 7.0 L -8.5 1.4 M -7.3 7.0 L -7.3 -0.2 M -6.8 7.0 L -6.8 -0.2 M -5.6 7.0 L -5.6 -1.8 M -5.0 7.0 L -5.0 -1.8 M -2.2 7.0 L -2.2 -3.4 M -1.6 7.0 L -1.6 -3.4 M 1.3 7.0 L 1.3 -5.0 M 1.9 7.0 L 1.9 -5.0 M 6.5 7.0 L 6.5 -6.6 M 7.0 7.0 L 7.0 -6.6 M 9.9 7.0 L 9.9 -8.2 M 10.5 7.0 L 10.5 -8.2"]];
+const SHAPE0=[2,0,1,2,3,10];
+const NAMES=['ANGELIC','HAZY','CLOUDY','WONDERS','DEEP OCEAN','M/N/O/J'],COLS=['#f2e2a6','#d08a5a','#8fb8e0','#7cc9a0','#3fa7b5','#b48ee0'];
+const DEF=[[.65,8,.6,.45,0,0,.15,30,.15,120,16000,1,.8],[.45,5,.1,.7,.55,.5,.2,10,.6,40,6000,.8,.8],[.95,12,.2,.35,.3,.25,.05,60,.4,80,9000,1,.8],[.85,9,.15,.2,.2,.15,.5,40,.3,60,12000,1,.8],[1,16,0,.25,.85,.65,.1,80,.6,25,2800,1,.8],[.7,8,.12,.4,.45,.12,.35,50,.35,130,7500,1,.8]];
+const P=[
+{n:'SIZE',min:0,max:1,sk:1,f:pct},
+{n:'DECAY',min:.2,max:20,sk:.4,f:v=>v.toFixed(2)+' s'},
+{n:'SHIMMER',min:0,max:1,sk:1,f:pct},
+{n:'MODULATION',min:0,max:1,sk:1,f:pct},
+{n:'DARKNESS',min:0,max:1,sk:1,f:pct},
+{n:'MUD',min:0,max:1,sk:1,f:pct},
+{n:'RAUM',min:0,max:1,sk:1,f:pct},
+{n:'PRE-DELAY',min:0,max:250,sk:1,f:v=>v.toFixed(1)+' ms'},
+{n:'DAMPING',min:0,max:1,sk:1,f:pct},
+{n:'LOW CUT',min:20,max:1000,sk:.4,f:v=>Math.round(v)+' Hz'},
+{n:'HIGH CUT',min:1000,max:20000,sk:.4,f:v=>Math.round(v)+' Hz'},
+{n:'WIDTH',min:0,max:1,sk:1,f:pct},
+{n:'LEVEL',min:0,max:1,sk:1,f:pct},
+{n:'MIX',min:0,max:1,sk:1,f:pct}];
+const toN=(p,val)=>Math.pow((val-p.min)/(p.max-p.min),p.sk);
+const E=DEF.map((d,e)=>({v:d.map((val,i)=>toN(P[i],val)),on:e===0,hold:false}));
+const G={v:toN(P[13],.4)};
+let sel=0;
+const EQF=[80,300,1200,4500,12000],EQQ=[.71,1,1,1,.71],EQC=['#e0735a','#e0b25a','#8fd19e','#6aaee6','#b48ee0'],EQN=['LOW SHELF','BELL','BELL','BELL','HIGH SHELF'];
+const cur={mix:.4,eq:{on:true,b:EQF.map((f,i)=>({f,g:0,q:EQQ[i]}))},blend:{on:false,x:.5,y:.5},e:E.map((x,e)=>{const o={on:x.on,hold:false,shape:SHAPE0[e]};KEYS.forEach((k,i)=>o[k]=DEF[e][i]);return o})};
+const EQH=240;   // height of the EQ block; the knobs sit under it
+P.forEach((p,i)=>{p.x=59.5+(i%4)*87;p.y=272+EQH+Math.floor(i/4)*108+56});
+const S0=1.2*Math.PI,E0=2.8*Math.PI,R=29,BR=21;
+const pt=(cx,cy,r,a)=>[cx+r*Math.sin(a),cy-r*Math.cos(a)];
+const arc=(cx,cy,r,a0,a1)=>{const p=pt(cx,cy,r,a0),q=pt(cx,cy,r,a1);return 'M'+p[0].toFixed(1)+' '+p[1].toFixed(1)+'A'+r+' '+r+' 0 '+((a1-a0)>Math.PI?1:0)+' 1 '+q[0].toFixed(1)+' '+q[1].toFixed(1)};
+const DY=72;   // DY: everything under the reverb buttons moves down for the second row
+const GX0=8,GY0=282,GW=364,GH=166,PL=GX0+24,PR=GX0+GW-4,PT=GY0+4,PB=GY0+GH-14;   // EQ graph frame and plot area
+const fx=f=>PL+(PR-PL)*Math.log(f/20)/Math.log(1000),xf=x=>20*Math.pow(1000,Math.min(1,Math.max(0,(x-PL)/(PR-PL)))),gy=d=>(PT+PB)/2-d/24*(PB-PT)/2,yg=y=>((PT+PB)/2-y)/((PB-PT)/2)*24,ly=d=>PT+(PB-PT)*Math.min(1,Math.max(0,-d/96));
+const PX=148,PY=106,PW=84,PH=84,HXV=[.5,.067,.933,.933,.5,.067],HYV=[0,.25,.25,.75,1,.75];
+const BX=[8,132,256,8,132,256],BY=[12,12,12,84,84,84];
+const binLabel=(t,cx,cy,id)=>{const L=[...t].map(c=>c.charCodeAt(0).toString(2).padStart(8,'0')),lh=6.6;let s='<text id="'+id+'" font-size="6.4" font-weight="700" font-family="var(--font-mono),ui-monospace,monospace" text-anchor="middle">';L.forEach((b,i)=>{s+='<tspan x="'+cx+'" y="'+(cy+(i-(L.length-1)/2)*lh+2.3).toFixed(1)+'">'+b+'</tspan>'});return s+'</text>'};
+let h='<defs></defs>';
+for(let e=0;e<NAMES.length;e++){const x=BX[e],y=BY[e];
+h+='<g data-b="n'+e+'" style="cursor:pointer"><rect id="nb'+e+'" x="'+x+'" y="'+y+'" width="116" height="28" rx="5"/><text id="nt'+e+'" x="'+(x+58)+'" y="'+(y+19)+'" font-size="11" font-weight="500" text-anchor="middle">'+NAMES[e]+'</text></g>'+
+'<g data-b="o'+e+'" style="cursor:pointer"><title>On</title><rect id="ob'+e+'" x="'+x+'" y="'+(y+32)+'" width="56" height="30" rx="4"/>'+binLabel('ON',x+28,y+47,'ot'+e)+'</g>'+
+'<g data-b="h'+e+'" style="cursor:pointer"><title>Hold</title><rect id="hb'+e+'" x="'+(x+60)+'" y="'+(y+32)+'" width="56" height="30" rx="4"/>'+binLabel('HOLD',x+88,y+47,'ht'+e)+'</g>'}
+h+='<g transform="translate(0,'+DY+')">';
+h+='<g data-b="B" style="cursor:pointer"><rect id="bb" x="140" y="76" width="100" height="24" rx="5"/><text id="bt" x="190" y="92" font-size="12" font-weight="500" text-anchor="middle">BLEND</text></g>';
+{const vx=i=>PX+HXV[i]*PW,vy=i=>PY+HYV[i]*PH,ring=[0,2,3,4,5,1],TG=['A','H','C','W','D','M'];
+h+='<g id="padg" class="pad" style="cursor:crosshair;touch-action:none"><rect x="'+(PX-40)+'" y="'+(PY-4)+'" width="'+(PW+80)+'" height="'+(PH+8)+'" fill="transparent"/>'+
+'<path d="M'+ring.map(i=>vx(i).toFixed(1)+' '+vy(i).toFixed(1)).join('L')+'Z" fill="#1b1d21" stroke="#4a4d54" stroke-width="1.5"/>';
+for(let i=0;i<6;i++)h+='<line id="bl'+i+'" x1="'+vx(i).toFixed(1)+'" y1="'+vy(i).toFixed(1)+'" stroke="'+COLS[i]+'" stroke-width="1.2"/>';
+for(let i=0;i<6;i++){const d=vx(i)<PX+PW/2-1?-1:1;h+='<circle cx="'+vx(i).toFixed(1)+'" cy="'+vy(i).toFixed(1)+'" r="4" fill="'+COLS[i]+'"/><text x="'+(vx(i)+d*8).toFixed(1)+'" y="'+(vy(i)+3.5).toFixed(1)+'" font-size="10" font-weight="500" fill="'+COLS[i]+'" text-anchor="'+(d<0?'end':'start')+'">'+TG[i]+'</text>'}
+h+='<circle id="bh" r="6" stroke="#ffffff" stroke-width="1.5"/></g>'}
+h+=
+'<text id="bw" x="190" y="210" font-size="10.5" fill="#a9adb5" text-anchor="middle"></text>';
+h+='<text x="16" y="226" font-size="11" font-weight="500" fill="#a9adb5">GEOMETRY</text><text x="80" y="226" font-size="11" fill="#6b7078">'+SHP.length+' shapes, Size scales them</text>';
+h+='<g data-b="s0" style="cursor:pointer"><rect x="16" y="232" width="36" height="38" rx="5" fill="#3a3d44"/><text x="34" y="256" font-size="16" fill="#c9ccd2" text-anchor="middle">&lsaquo;</text></g>'+
+'<g data-b="G" style="cursor:pointer"><rect x="58" y="232" width="264" height="38" rx="5" fill="#3a3d44"/>'+
+'<path id="gico" fill="none" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>'+
+'<text id="gname" x="104" y="249" font-size="12" font-weight="500" fill="#e4e6ea"></text><text id="gfam" x="104" y="263" font-size="10" fill="#8a8f98"></text>'+
+'<path d="M306 248 L314 248 L310 254 Z" fill="#c9ccd2"/></g>'+
+'<g data-b="s1" style="cursor:pointer"><rect x="328" y="232" width="36" height="38" rx="5" fill="#3a3d44"/><text x="346" y="256" font-size="16" fill="#c9ccd2" text-anchor="middle">&rsaquo;</text></g>';
+P.forEach((p,i)=>{
+h+='<g class="k" data-i="'+i+'" style="cursor:ns-resize;touch-action:none">'+
+'<rect x="'+(p.x-40)+'" y="'+(p.y-40)+'" width="80" height="80" fill="transparent"/>'+
+'<text x="'+p.x+'" y="'+(p.y-44)+'" font-size="11" font-weight="500" fill="#a9adb5" text-anchor="middle">'+p.n+'</text>';
+for(let t=0;t<=20;t++){const a=S0+(E0-S0)*t/20,q0=pt(p.x,p.y,R+3,a),q1=pt(p.x,p.y,R+(t%5?4.8:6.5),a);
+h+='<line id="tk'+i+'_'+t+'" x1="'+q0[0].toFixed(1)+'" y1="'+q0[1].toFixed(1)+'" x2="'+q1[0].toFixed(1)+'" y2="'+q1[1].toFixed(1)+'" stroke="#53575f" stroke-width="1"/>'}
+h+='<path d="'+arc(p.x,p.y,R,S0,E0)+'" fill="none" stroke="#3a3d44" stroke-width="2.4" stroke-linecap="butt"/>'+
+'<path id="a'+i+'" fill="none" stroke="#e4e6ea" stroke-width="2.4" stroke-linecap="butt"/>'+
+'<circle cx="'+p.x+'" cy="'+p.y+'" r="'+BR+'" fill="#000000"/>';   // knob body: solid black
+
+h+='<path id="p'+i+'" fill="#f4f4f6"/>'+
+'<text id="t'+i+'" x="'+p.x+'" y="'+(p.y+47)+'" font-size="11" fill="#e4e6ea" text-anchor="middle"></text></g>';
+});
+h+='<text x="16" y="'+(728+EQH)+'" font-size="11" fill="#a9adb5" font-family="var(--font-mono)">54 41 52 20 50 49 54</text>'+
+'<text x="16" y="'+(744+EQH)+'" font-size="11" fill="#a9adb5" font-family="var(--font-mono)">01010100 01000001 01010010 00100000</text>'+
+'<text x="16" y="'+(760+EQH)+'" font-size="11" fill="#a9adb5" font-family="var(--font-mono)">01010000 01001001 01010100</text>';
+/* ---- reverb EQ on a spectral graph ---- */
+{const fl=[[50,'50'],[100,'100'],[200,'200'],[500,'500'],[1000,'1k'],[2000,'2k'],[5000,'5k'],[10000,'10k']];
+h+='<g id="eqg" class="eqg" style="touch-action:none"><rect x="'+GX0+'" y="'+GY0+'" width="'+GW+'" height="'+GH+'" rx="6" fill="#121315" stroke="#3a3d44"/>';
+[30,40,50,60,70,80,90,100,200,300,400,500,600,700,800,900,1000,2000,3000,4000,5000,6000,7000,8000,9000,10000,20000].forEach(f=>{const x=fx(f).toFixed(1),mj=f===100||f===1000||f===10000;h+='<line x1="'+x+'" y1="'+PT+'" x2="'+x+'" y2="'+PB+'" stroke="'+(mj?'#34363c':'#22242a')+'"/>'});
+for(let d=-18;d<=18;d+=6){const y=gy(d).toFixed(1);h+='<line x1="'+PL+'" y1="'+y+'" x2="'+PR+'" y2="'+y+'" stroke="'+(d?'#22242a':'#3c3f46')+'"/><text x="'+(PL-3)+'" y="'+(+y+3)+'" font-size="8" fill="#7d818a" text-anchor="end">'+(d>0?'+':'')+d+'</text>'}
+fl.forEach(([f,t])=>{h+='<text x="'+fx(f).toFixed(1)+'" y="'+(PB+10)+'" font-size="8" fill="#7d818a" text-anchor="middle">'+t+'</text>'});
+h+='<path id="eqspec" stroke-width="1"/><path id="eqsel" stroke="none"/><path id="eqcurve" fill="none" stroke="#f4f4f6" stroke-width="2" stroke-linejoin="round"/>'+
+'<text id="eqtag" x="'+(PR-4)+'" y="'+(PT+10)+'" font-size="8" font-weight="700" fill="#7d818a" text-anchor="end">REVERB EQ</text>';
+for(let b=0;b<5;b++)h+='<g class="eqn" data-n="'+b+'" style="cursor:grab"><circle id="eqr'+b+'" r="10" fill="none" stroke="#ffffff" stroke-width="1.5"/><circle id="eqc'+b+'" r="7.5" fill="'+EQC[b]+'"/><text id="eqt'+b+'" font-size="9" font-weight="700" fill="#14161d" text-anchor="middle">'+(b+1)+'</text></g>';
+h+='</g>';
+const sy=GY0+GH+8;
+h+='<g data-b="Q" style="cursor:pointer"><rect id="eqob" x="8" y="'+sy+'" width="40" height="26" rx="5"/><text id="eqot" x="28" y="'+(sy+17)+'" font-size="11" font-weight="500" text-anchor="middle">EQ</text></g>'+
+'<g data-b="F" style="cursor:pointer"><rect x="52" y="'+sy+'" width="48" height="26" rx="5" fill="#3a3d44"/><text x="76" y="'+(sy+17)+'" font-size="11" font-weight="500" fill="#c9ccd2" text-anchor="middle">FLAT</text></g>';
+for(let b=0;b<5;b++)h+='<g data-b="b'+b+'" style="cursor:pointer"><rect id="ebb'+b+'" x="'+(108+b*32)+'" y="'+sy+'" width="28" height="26" rx="5"/><text id="ebt'+b+'" x="'+(122+b*32)+'" y="'+(sy+17)+'" font-size="11" font-weight="500" text-anchor="middle">'+(b+1)+'</text></g>';
+h+='<text id="eqlab" x="372" y="'+(sy+17)+'" font-size="10" font-weight="700" text-anchor="end"></text>';
+['FREQ','GAIN','Q'].forEach((t,j)=>{const x=8+j*124;h+='<g class="eqv" data-v="'+j+'" style="cursor:ns-resize;touch-action:none"><rect x="'+x+'" y="'+(sy+32)+'" width="116" height="26" rx="5" fill="#1b1d21" stroke="#3a3d44"/>'+
+'<text x="'+(x+8)+'" y="'+(sy+49)+'" font-size="9" font-weight="700" fill="#7d818a">'+t+'</text><text id="eqv'+j+'" x="'+(x+108)+'" y="'+(sy+49)+'" font-size="11" fill="#e4e6ea" text-anchor="end"></text></g>'});
+}
+h+='</g>';
+const svg=document.getElementById('s');svg.innerHTML=h;
+const $=id=>document.getElementById(id);
+let node=null,mode='';
+function send(){if(node&&mode==='worklet')node.port.postMessage(cur)}
+const getV=i=>i<13?E[sel].v[i]:G.v;
+const setV=(i,x)=>{if(i<13)E[sel].v[i]=x;else G.v=x};
+function upd(i){const p=P[i],v=getV(i),a=S0+v*(E0-S0);
+const a$=$('a'+i);a$.setAttribute('stroke',i<13?COLS[sel]:'#e4e6ea');
+a$.setAttribute('d',v>.004?arc(p.x,p.y,R,S0,a):'');
+const tp=pt(p.x,p.y,BR+1,a),bc=pt(p.x,p.y,BR*.7,a),px=Math.cos(a)*1.7,py=Math.sin(a)*1.7;
+$('p'+i).setAttribute('d','M'+tp[0].toFixed(1)+' '+tp[1].toFixed(1)+'L'+(bc[0]-px).toFixed(1)+' '+(bc[1]-py).toFixed(1)+'L'+(bc[0]+px).toFixed(1)+' '+(bc[1]+py).toFixed(1)+'Z');
+for(let t=0;t<=20;t++)$('tk'+i+'_'+t).setAttribute('stroke',S0+(E0-S0)*t/20<=a+1e-4?'#b6bac2':'#53575f');
+const val=p.min+(p.max-p.min)*Math.pow(v,1/p.sk);
+if(i<13)cur.e[sel][KEYS[i]]=val;else cur.mix=val;
+$('t'+i).textContent=p.f(val)}
+function paintButtons(){for(let e=0;e<NAMES.length;e++){const s=e===sel;
+$('nb'+e).setAttribute('fill',s?COLS[e]:'#3a3d44');$('nt'+e).setAttribute('fill',s?'#14100e':'#c9ccd2');
+$('ob'+e).setAttribute('fill',E[e].on?COLS[e]:'#3a3d44');$('ot'+e).setAttribute('fill',E[e].on?'#14100e':'#c9ccd2');
+$('hb'+e).setAttribute('fill',E[e].hold?'#8b1a1a':'#3a3d44');$('ht'+e).setAttribute('fill',E[e].hold?'#ffffff':'#c9ccd2')}}
+const wts=dspFactory().prototype.blendW;   // the same weights the audio uses
+function updPad(){const b=cur.blend,w=wts(b.x,b.y),bh=$('bh');
+bh.setAttribute('cx',PX+b.x*PW);bh.setAttribute('cy',PY+b.y*PH);
+for(let i=0;i<6;i++){const l=$('bl'+i);l.setAttribute('x2',PX+b.x*PW);l.setAttribute('y2',PY+b.y*PH);l.setAttribute('stroke-opacity',Math.min(1,w[i]*1.6).toFixed(3))}
+const rgb=[0,1,2].map(c=>Math.round(w.reduce((s,wi,i)=>s+wi*parseInt(COLS[i].slice(1+2*c,3+2*c),16),0)));
+bh.setAttribute('fill','rgb('+rgb.join(',')+')');
+$('bw').textContent=['A','H','C','W','D','M'].map((t,i)=>t+' '+Math.round(w[i]*100)+'%').join('  ')}
+function paintBlend(){const on=cur.blend.on;
+$('bb').setAttribute('fill',on?'#e4e6ea':'#3a3d44');$('bt').setAttribute('fill',on?'#14100e':'#c9ccd2');
+$('padg').setAttribute('opacity',on?1:.45);
+for(let e=0;e<NAMES.length;e++){$('ob'+e).setAttribute('opacity',on?.35:1);$('ot'+e).setAttribute('opacity',on?.35:1)}}
+function paintShapes(){const s=Math.max(0,Math.min(SHP.length-1,cur.e[sel].shape|0)),sc=(.75+.5*E[sel].v[0]).toFixed(2);
+$('gico').setAttribute('d',SHP[s][2]);$('gico').setAttribute('stroke',COLS[sel]);$('gico').setAttribute('transform','translate(80,251) scale('+(.68*sc).toFixed(3)+')');
+$('gname').textContent=SHP[s][0].toUpperCase();$('gfam').textContent=SHAPE_CATS[SHP[s][1]];
+document.querySelectorAll('.gitem').forEach(el=>{const on=+el.dataset.k===s;el.style.border=on?'2px solid '+COLS[sel]:'0.5px solid var(--border-strong)';el.style.background=on?'var(--bg-neutral)':'transparent'})}
+(function(){let o='';let last=-1;
+SHP.forEach((x,k)=>{if(x[1]!==last){if(last>=0)o+='</div>';o+='<p style="font-size:13px;font-weight:500;color:var(--text-secondary);margin:1rem 0 6px">'+SHAPE_CATS[x[1]]+'</p><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px">';last=x[1]}
+o+='<button class="gitem" data-k="'+k+'" style="display:flex;align-items:center;gap:8px;justify-content:flex-start;text-align:left;height:auto;padding:6px 8px;min-height:40px"><svg width="28" height="28" viewBox="-12.5 -12.5 25 25" aria-hidden="true" style="flex:none"><path d="'+x[2]+'" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/></svg><span style="font-size:13px;line-height:1.25">'+x[0]+'</span></button>'});
+o+='</div>';$('glist').innerHTML='<p style="font-size:16px;font-weight:500;margin:0 0 2px">Geometry</p><p style="font-size:13px;color:var(--text-secondary);margin:0">Tap a shape for the selected reverb. Size scales it.</p>'+o;
+document.querySelectorAll('.gitem').forEach(el=>el.addEventListener('click',()=>{cur.e[sel].shape=+el.dataset.k;paintShapes();send()}))})();
+let eqSel=1,anaIn=null,scriptMixer=null,eqRate=48000;const SPEC=new Float32Array(2048).fill(-120),MX=dspFactory();
+const eqC=[0,1,2,3,4].map(()=>({}));
+function eqResp(f){let m=1;for(let b=0;b<5;b++){const s=cur.eq.b[b];MX.eqDesign(EQT_UI[b],s.f,cur.eq.on?s.g:0,s.q,eqRate,eqC[b]);m*=MX.eqMag(eqC[b],f,eqRate)}return 20*Math.log10(m)}
+const EQT_UI=[0,1,1,1,2];
+function fmtF(f){return f>=1000?(f/1000).toFixed(2)+' kHz':Math.round(f)+' Hz'}
+function paintEq(){const on=cur.eq.on,N=170;let d='',ds='';
+for(let i=0;i<=N;i++){const x=PL+(PR-PL)*i/N,f=xf(x);const y=Math.min(PB,Math.max(PT,gy(eqResp(f))));d+=(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1);
+const s=cur.eq.b[eqSel];MX.eqDesign(EQT_UI[eqSel],s.f,on?s.g:0,s.q,eqRate,eqC[0]);ds+=(i?'L':'M')+x.toFixed(1)+' '+Math.min(PB,Math.max(PT,gy(20*Math.log10(MX.eqMag(eqC[0],f,eqRate))))).toFixed(1)}
+$('eqcurve').setAttribute('d',d);$('eqcurve').setAttribute('stroke-opacity',on?1:.35);
+$('eqsel').setAttribute('d',ds+'L'+PR+' '+gy(0)+'L'+PL+' '+gy(0)+'Z');$('eqsel').setAttribute('fill',EQC[eqSel]);$('eqsel').setAttribute('fill-opacity',on?.16:.06);
+for(let b=0;b<5;b++){const s=cur.eq.b[b],x=fx(s.f),y=gy(s.g);$('eqc'+b).setAttribute('cx',x);$('eqc'+b).setAttribute('cy',y);$('eqc'+b).setAttribute('fill-opacity',on?1:.4);
+$('eqr'+b).setAttribute('cx',x);$('eqr'+b).setAttribute('cy',y);$('eqr'+b).setAttribute('stroke-opacity',b===eqSel?1:0);$('eqt'+b).setAttribute('x',x);$('eqt'+b).setAttribute('y',y+3);
+$('ebb'+b).setAttribute('fill',b===eqSel?EQC[b]:'#3a3d44');$('ebt'+b).setAttribute('fill',b===eqSel?'#14161d':EQC[b])}
+$('eqob').setAttribute('fill',on?'#e4e6ea':'#3a3d44');$('eqot').setAttribute('fill',on?'#14161d':'#c9ccd2');$('eqtag').textContent=on?'REVERB EQ':'REVERB EQ  (OFF)';
+$('eqlab').textContent='BAND '+(eqSel+1)+'  '+EQN[eqSel];$('eqlab').setAttribute('fill',EQC[eqSel]);
+const s=cur.eq.b[eqSel];$('eqv0').textContent=fmtF(s.f);$('eqv1').textContent=(s.g>0?'+':'')+s.g.toFixed(1)+' dB';$('eqv2').textContent=s.q.toFixed(2)}
+// spectrum: 4096-point FFT of the reverb feed, fast rise / slow fall, drawn in the selected reverb's colour
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const p=i+k,q=p+len/2,vr=re[q]*cr-im[q]*ci,vi=re[q]*ci+im[q]*cr;re[q]=re[p]-vr;im[q]=im[p]-vi;re[p]+=vr;im[p]+=vi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}}
+const FRE=new Float64Array(4096),FIM=new Float64Array(4096);
+function analyse(buf){for(let i=0;i<4096;i++){FRE[i]=buf[i]*(.5-.5*Math.cos(2*Math.PI*i/4095));FIM[i]=0}fft(FRE,FIM);
+for(let i=0;i<2048;i++){const lv=20*Math.log10(Math.max(1e-6,Math.hypot(FRE[i],FIM[i])*4/4096));SPEC[i]+=(lv-SPEC[i])*(lv>SPEC[i]?.6:.12)}}
+function specAt(f){const bn=f/eqRate*4096,i=Math.min(2046,Math.max(1,Math.floor(bn))),t=Math.min(1,Math.max(0,bn-i));return SPEC[i]+(SPEC[i+1]-SPEC[i])*t}
+function colLevel(x,w){const lo=xf(x-w/2),hi=xf(x+w/2);let v=specAt(xf(x));for(let b=Math.max(1,Math.ceil(lo/eqRate*4096));b<=Math.min(2047,Math.floor(hi/eqRate*4096));b++)v=Math.max(v,SPEC[b]);return v}
+function paintSpec(){const N=170,w=(PR-PL)/N;let d='M'+PL+' '+PB;for(let i=0;i<=N;i++){const x=PL+w*i;d+='L'+x.toFixed(1)+' '+ly(colLevel(x,w)).toFixed(1)}d+='L'+PR+' '+PB+'Z';
+const s=$('eqspec');s.setAttribute('d',d);s.setAttribute('fill',COLS[sel]);s.setAttribute('fill-opacity',.3);s.setAttribute('stroke',COLS[sel]);s.setAttribute('stroke-opacity',.7)}
+function specLoop(){if(mode==='script'&&scriptMixer){const v=scriptMixer,a=new Float32Array(4096);for(let i=0;i<4096;i++)a[i]=v.an[(v.ap+i)&4095];anaIn=a}
+if(anaIn){analyse(anaIn);anaIn=null}else for(let i=0;i<2048;i++)SPEC[i]+=(-120-SPEC[i])*.05;
+paintSpec();requestAnimationFrame(specLoop)}
+function refresh(){P.forEach((_,i)=>upd(i));paintButtons();updPad();paintBlend();paintShapes();paintEq();paintSpec()}
+refresh();
+svg.addEventListener('click',e=>{const b=e.target.closest('[data-b]');if(!b)return;const t=b.dataset.b[0],i=+b.dataset.b[1];
+if(t==='Q')cur.eq.on=!cur.eq.on;else if(t==='F')cur.eq.b.forEach(s=>s.g=0);else if(t==='b')eqSel=i;else if(t==='B')cur.blend.on=!cur.blend.on;else if(t==='G'){$('glist').scrollIntoView({behavior:'smooth',block:'start'});return}else if(t==='s'){const n=SHP.length;cur.e[sel].shape=((cur.e[sel].shape|0)+(i?1:n-1))%n}else if(t==='n')sel=i;else if(t==='o'){E[i].on=!E[i].on;cur.e[i].on=E[i].on}else{E[i].hold=!E[i].hold;cur.e[i].hold=E[i].hold}
+refresh();send()});
+let act=-1,y0=0,v0=0;
+function padTo(e){const b=svg.getBoundingClientRect(),sx=(e.clientX-b.left)*380/b.width,sy=(e.clientY-b.top)*1084/b.height-DY;
+cur.blend.x=Math.max(0,Math.min(1,(sx-PX)/PW));cur.blend.y=Math.max(0,Math.min(1,(sy-PY)/PH));updPad();send()}
+function svgPt(e){const b=svg.getBoundingClientRect();return[(e.clientX-b.left)*380/b.width,(e.clientY-b.top)*1084/b.height-DY]}
+let eqDrag=-1,eqV=-1,eqY0=0,eqV0=0;
+function eqSet(b,f,g){const s=cur.eq.b[b];s.f=Math.min(20000,Math.max(20,f));s.g=Math.min(18,Math.max(-18,g));paintEq();send()}
+svg.addEventListener('pointerdown',e=>{const nd=e.target.closest('.eqn');if(nd){eqDrag=+nd.dataset.n;eqSel=eqDrag;svg.setPointerCapture(e.pointerId);paintEq();return}
+const vb=e.target.closest('.eqv');if(vb){eqV=+vb.dataset.v;eqY0=e.clientY;const s=cur.eq.b[eqSel];eqV0=[Math.log(s.f/20)/Math.log(1000),(s.g+18)/36,Math.log(s.q/.3)/Math.log(20)][eqV];svg.setPointerCapture(e.pointerId);return}
+if(e.target.closest('.pad')){act=-2;svg.setPointerCapture(e.pointerId);padTo(e);return}
+const k=e.target.closest('.k');if(!k)return;act=+k.dataset.i;y0=e.clientY;v0=getV(act);svg.setPointerCapture(e.pointerId)});
+svg.addEventListener('pointermove',e=>{if(eqDrag>=0){const [x,y]=svgPt(e);eqSet(eqDrag,xf(x),yg(y));return}
+if(eqV>=0){const v=Math.max(0,Math.min(1,eqV0+(eqY0-e.clientY)/160)),s=cur.eq.b[eqSel];if(eqV===0)s.f=20*Math.pow(1000,v);else if(eqV===1)s.g=Math.round((v*36-18)*10)/10;else s.q=.3*Math.pow(20,v);paintEq();send();return}
+if(act===-2){padTo(e);return}if(act<0)return;setV(act,Math.max(0,Math.min(1,v0+(y0-e.clientY)/140)));upd(act);if(act===0)paintShapes();send()});
+const end=()=>{act=-1;eqDrag=-1;eqV=-1};svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);
+svg.addEventListener('wheel',e=>{if(!e.target.closest('.eqg'))return;e.preventDefault();const nd=e.target.closest('.eqn'),b=nd?+nd.dataset.n:eqSel,s=cur.eq.b[b];
+s.q=Math.min(6,Math.max(.3,s.q*Math.pow(2,-e.deltaY/200)));eqSel=b;paintEq();send()},{passive:false});
+svg.addEventListener('dblclick',e=>{const nd=e.target.closest('.eqn');if(!nd)return;cur.eq.b[+nd.dataset.n].g=0;paintEq();send()});
+
+/* ---------- presets ---------- */
+const CATS=['Angelic','Hazy','Cloudy','Wonders of the World','Deepest Point of the Ocean','Melancholic Night of January (M/N/O/J)','Experimental'],ps=$('ps');
+(function(){let o='<option value="-1">Presets</option>';
+for(let c=0;c<7;c++){o+='<optgroup label="'+CATS[c]+'">';const L=c<6?PRESETS.modes[c]:PRESETS.exp;
+L.forEach((p,i)=>{o+='<option value="'+(c*20+i)+'">'+p[0].replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</option>'});o+='</optgroup>'}
+ps.innerHTML=o})();
+function setEngine(e,vals){for(let k=0;k<13;k++){E[e].v[k]=Math.max(0,Math.min(1,toN(P[k],vals[k])));cur.e[e][KEYS[k]]=vals[k]}
+cur.e[e].shape=vals[13];E[e].hold=false;cur.e[e].hold=false}
+function applyPreset(i){if(!(i>=0&&i<130))return;const cat=Math.floor(i/20);
+if(cat<6){setEngine(cat,PRESETS.modes[cat][i%20][1]);for(let e=0;e<6;e++){E[e].on=e===cat;cur.e[e].on=E[e].on}cur.blend.on=false;sel=cat}
+else{const x=PRESETS.exp[i-120];for(let e=0;e<6;e++){setEngine(e,x[1][e]);E[e].on=!!x[2][e];cur.e[e].on=E[e].on}
+cur.blend={on:!!x[3][0],x:x[3][1],y:x[3][2]};G.v=toN(P[13],x[4]);cur.mix=x[4]}
+refresh();send()}
+ps.addEventListener('change',()=>applyPreset(+ps.value));
+function stepPreset(d){const c=+ps.value,n=c<0?(d>0?0:129):(c+d+130)%130;ps.value=String(n);applyPreset(n)}
+$('pp').addEventListener('click',()=>stepPreset(-1));$('pn').addEventListener('click',()=>stepPreset(1));
+
+/* ---------- audio ---------- */
+const wsrc='const Mixer=('+dspFactory.toString()+')();'+
+'class TarVerb extends AudioWorkletProcessor{constructor(){super();this.q='+JSON.stringify(cur)+';this.v=null;this.z=new Float32Array(128);this.cnt=0;this.port.onmessage=e=>{this.q=e.data}}'+
+'process(inputs,outputs){const o=outputs[0],oL=o[0],oR=o[1]||o[0];if(!this.v)this.v=new Mixer(sampleRate,this.q);'+
+'const inp=inputs[0],iL=(inp&&inp[0])||this.z,iR=(inp&&inp[1])||iL;this.v.process(iL,iR,oL,oR,this.q);'+
+'this.cnt+=oL.length;if(this.cnt>=sampleRate/30){this.cnt=0;const v=this.v,a=new Float32Array(4096);for(let i=0;i<4096;i++)a[i]=v.an[(v.ap+i)&4095];this.port.postMessage(a)}return true}}'+
+'registerProcessor("tar-verb",TarVerb);';
+let ctx=null,bus=null,initP=null;
+const st=$('st');
+function init(){if(initP)return initP;initP=(async()=>{
+ctx=new (window.AudioContext||window.webkitAudioContext)();bus=ctx.createGain();
+try{const url=URL.createObjectURL(new Blob([wsrc],{type:'application/javascript'}));
+await ctx.audioWorklet.addModule(url);
+node=new AudioWorkletNode(ctx,'tar-verb',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[2],channelCount:2,channelCountMode:'explicit'});
+mode='worklet';node.port.onmessage=e=>{anaIn=e.data};node.port.postMessage(cur)}
+catch(err){const Mixer=dspFactory();const v=new Mixer(ctx.sampleRate,cur);
+node=ctx.createScriptProcessor(1024,2,2);mode='script';scriptMixer=v;
+node.onaudioprocess=e=>{v.process(e.inputBuffer.getChannelData(0),e.inputBuffer.getChannelData(1),e.outputBuffer.getChannelData(0),e.outputBuffer.getChannelData(1),cur)}}
+bus.connect(node);node.connect(ctx.destination);
+st.textContent='Audio running ('+mode+', '+ctx.sampleRate+' Hz)';eqRate=ctx.sampleRate;requestAnimationFrame(specLoop)})();return initP}
+function voice(f,t,dur){const env=ctx.createGain(),lp=ctx.createBiquadFilter();
+env.gain.setValueAtTime(0,t);env.gain.linearRampToValueAtTime(.07,t+.03);env.gain.setValueAtTime(.07,t+Math.max(.04,dur-.02));env.gain.linearRampToValueAtTime(0,t+dur+.5);
+lp.type='lowpass';lp.frequency.value=1400;
+[-7,7].forEach((d,j)=>{const o=ctx.createOscillator(),pn=ctx.createStereoPanner();o.type='sawtooth';o.frequency.value=f;o.detune.value=d;pn.pan.value=j?.4:-.4;o.connect(pn);pn.connect(env);o.start(t);o.stop(t+dur+.55)});
+env.connect(lp);lp.connect(bus)}
+
+/* ---------- piano roll ---------- */
+const ROWS=24,NC=8,RH=13,KW=44,CW=40,GX=46,GY=16,STEP=.5;
+let oct=2;const notes=new Set();
+[45,48,52,55,59].forEach(m=>{for(let c=0;c<4;c++)notes.add(m+':'+c)});
+const base=()=>12*(oct+1),blk=m=>[1,3,6,8,10].indexOf(m%12)>=0;
+const freq=m=>440*Math.pow(2,(m-69)/12);
+function drawRoll(){let g='';
+for(let c=0;c<NC;c++)g+='<text x="'+(GX+c*CW+CW/2)+'" y="11" font-size="10" fill="#6b7078" text-anchor="middle">'+(c+1)+'</text>';
+for(let r=0;r<ROWS;r++){const m=base()+ROWS-1-r,y=GY+r*RH,b=blk(m);
+g+='<rect x="0" y="'+y+'" width="'+(b?30:KW-2)+'" height="'+(RH-1)+'" rx="2" fill="'+(b?'#15161a':'#d9dbe0')+'"/>';
+if(m%12===0)g+='<text x="'+(KW-6)+'" y="'+(y+10)+'" font-size="10" fill="#22252b" text-anchor="end">C'+(Math.floor(m/12)-1)+'</text>';
+g+='<rect x="'+GX+'" y="'+y+'" width="'+(NC*CW)+'" height="'+(RH-1)+'" fill="'+(b?'#232529':'#2c2e33')+'"/>';
+for(let c=0;c<NC;c++)if(notes.has(m+':'+c)){const l=notes.has(m+':'+(c-1)),rr=notes.has(m+':'+(c+1));
+g+='<rect x="'+(GX+c*CW+(l?0:1))+'" y="'+(y+1)+'" width="'+(CW-(l?0:1)-(rr?0:1))+'" height="'+(RH-3)+'" rx="2" fill="#4fd1c5"/>'}}
+for(let c=0;c<=NC;c++)g+='<line x1="'+(GX+c*CW)+'" y1="'+GY+'" x2="'+(GX+c*CW)+'" y2="'+(GY+ROWS*RH)+'" stroke="'+(c%4===0?'#4a4d54':'#1f2023')+'"/>';
+$('grid').innerHTML=g}
+drawRoll();
+const rs=$('r');let paint=null;
+function cellAt(e){const b=rs.getBoundingClientRect(),x=(e.clientX-b.left)*380/b.width,y=(e.clientY-b.top)*340/b.height;
+const row=Math.floor((y-GY)/RH);if(row<0||row>=ROWS)return null;
+const m=base()+ROWS-1-row;if(x<KW)return{key:m};
+const c=Math.floor((x-GX)/CW);if(c<0||c>=NC)return null;return{m,c}}
+function apply(cl){if(!cl||cl.m===undefined)return;const k=cl.m+':'+cl.c;
+if(paint&&!notes.has(k)){notes.add(k);drawRoll()}else if(!paint&&notes.has(k)){notes.delete(k);drawRoll()}}
+rs.addEventListener('pointerdown',async e=>{const cl=cellAt(e);if(!cl)return;
+if(cl.key!==undefined){await init();await ctx.resume();voice(freq(cl.key),ctx.currentTime+.01,.6);return}
+paint=!notes.has(cl.m+':'+cl.c);rs.setPointerCapture(e.pointerId);apply(cl)});
+rs.addEventListener('pointermove',e=>{if(paint===null)return;apply(cellAt(e))});
+const endp=()=>{paint=null};rs.addEventListener('pointerup',endp);rs.addEventListener('pointercancel',endp);
+let t0=0,phOn=false,timer=null;
+function pass(){const now=ctx.currentTime+.05;t0=now;phOn=true;const by={};
+notes.forEach(k=>{const a=k.split(':');(by[a[0]]=by[a[0]]||[]).push(+a[1])});
+for(const m in by){const cs=by[m].sort((a,b)=>a-b);let s=cs[0],p=cs[0];
+for(let i=1;i<=cs.length;i++){if(i<cs.length&&cs[i]===p+1){p=cs[i];continue}
+voice(freq(+m),now+s*STEP,(p-s+1)*STEP);if(i<cs.length){s=cs[i];p=cs[i]}}}}
+const ph=$('ph');
+(function frame(){if(ctx&&phOn){const c=(ctx.currentTime-t0)/STEP;if(c>=0&&c<=NC){const x=GX+c*CW;ph.setAttribute('x1',x);ph.setAttribute('x2',x);ph.setAttribute('visibility','visible')}else ph.setAttribute('visibility','hidden')}requestAnimationFrame(frame)})();
+async function go(){await init();await ctx.resume();pass()}
+$('play').addEventListener('click',go);
+$('loop').addEventListener('click',async e=>{
+if(timer){clearInterval(timer);timer=null;e.target.textContent='Loop: off'}
+else{await go();timer=setInterval(pass,NC*STEP*1000);e.target.textContent='Loop: on'}});
+$('om').addEventListener('click',()=>{oct=Math.max(0,oct-1);drawRoll()});
+$('op').addEventListener('click',()=>{oct=Math.min(5,oct+1);drawRoll()});
+$('clr').addEventListener('click',()=>{notes.clear();drawRoll()});
+</script>
+
+</main></body></html>
