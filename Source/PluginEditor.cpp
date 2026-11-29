@@ -91,7 +91,7 @@ SimpleVerbEditor::SimpleVerbEditor (SimpleVerbProcessor& p)
             processor.apvts, juce::String (prefixes[r]) + "_hold", hb);
     }
 
-    // Geometry: four room shapes that Size scales
+    // Geometry: 29 room shapes that Size scales
     geometryLabel.setText ("GEOMETRY  (" + juce::String (TarShapes::numShapes) + " shapes, Size scales them)", juce::dontSendNotification);
     geometryLabel.setFont (juce::FontOptions (12.0f, juce::Font::bold));
     geometryLabel.setColour (juce::Label::textColourId, juce::Colour (0xffa9adb5));
@@ -361,7 +361,7 @@ void SimpleVerbEditor::resized()
         holdButtons[r].setBounds (x + 50, 48, 46, 36);
     }
 
-    // top right: Geometry label + four shape buttons
+    // top right: Geometry label, shape picker with < > buttons
     const int gw = 82, gg = 6, gx = getWidth() - 20 - (4 * gw + 3 * gg);
     geometryLabel.setBounds (gx, 10, 4 * gw + 3 * gg, 20);
     prevShape.setBounds (gx, 34, 30, 32);

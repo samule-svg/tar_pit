@@ -520,9 +520,10 @@ void SimpleVerbProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         for (size_t e = 0; e < (size_t) numEngines; ++e)
             engines[e].process (inL + start, inR + start, wetL.data(), wetR.data(), len, params[e]);
 
-        // reverb EQ on the summed reverbs, before the soft limiter (so big boosts are still caught)
-        eq.process (wetL.data(), right != nullptr ? wetR.data() : nullptr, len);
-        pushAnalyser (wetL.data(), right != nullptr ? wetR.data() : nullptr, len);
+        // reverb EQ on the summed reverbs, before the soft limiter (so big boosts are still caught).
+        // Both wet channels always go through it: a mono insert hears the average of the two.
+        eq.process (wetL.data(), wetR.data(), len);
+        pushAnalyser (wetL.data(), wetR.data(), len);
 
         for (int i = 0; i < len; ++i)
         {

@@ -26,9 +26,10 @@ Read and edit them in this order: each file only depends on the ones above it.
 | 10 | `tools/shapes.py` | Python | Generates `Source/Shapes.h` (optional; only to change the shapes) |
 | 11 | `tools/presets.py` | Python | Generates `Source/Presets.h` (optional; only to change the presets) |
 | 12 | `preview/TAR_PIT_preview.html` | HTML + JavaScript + CSS | The playable browser preview (open it in any browser) |
-| 13 | `.github/workflows/build.yml` | YAML | Builds the Windows VST3 on GitHub automatically (optional) |
+| 13 | `.github/workflows/build.yml` | YAML | Builds the Windows and Mac VST3 on GitHub automatically and runs the tests (optional) |
 | 14 | `.vscode/extensions.json`, `.vscode/settings.json` | JSON | VS Code suggests the right extensions and sets up CMake |
 | 15 | `docs/*.png` | - | Screenshots of the plugin and the shape list |
+| 16 | `tests/CMakeLists.txt`, `tests/TarPitTests.cpp` | CMake + C++ | Test program: stress-tests the reverb and loads the built VST3 like a host (optional) |
 
 ---
 
@@ -66,17 +67,41 @@ When you open the folder, VS Code offers to install the recommended extensions: 
 
 The build also tries to copy the plugin to `C:\Program Files\Common Files\VST3`. That folder needs
 administrator rights: either start VS Code with **Run as administrator**, or copy `SimpleVerb.vst3`
-there yourself.
+there yourself. If the copy step makes the build fail, turn it off: add
+`"cmake.configureSettings": { "TARPIT_COPY_AFTER_BUILD": "OFF" }` to `.vscode/settings.json`
+(or pass `-DTARPIT_COPY_AFTER_BUILD=OFF` to cmake) and copy the plugin by hand.
+
+The Visual C++ runtime is built into the plugin, so it loads on any Windows PC without installing
+anything else.
 
 ## Load it in FL Studio
 
-1. **Options > Manage plugins**, make sure `C:\Program Files\Common Files\VST3` is in the list, then **Find installed plugins**.
-2. Add **SimpleVerb** (it shows "TAR PIT" inside) to a mixer insert.
+1. Copy the whole `SimpleVerb.vst3` folder (it is a folder, not a single file) to
+   `C:\Program Files\Common Files\VST3` (Windows) or `/Library/Audio/Plug-Ins/VST3` (Mac).
+2. **Options > Manage plugins**, make sure that folder is in the list, then **Find installed plugins**.
+3. Add **SimpleVerb** (by "YourName"; it shows "TAR PIT" inside) to a mixer insert.
+
+Mac only: a plugin downloaded from GitHub is not signed, so macOS may block it. After copying, run
+`sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/SimpleVerb.vst3` in Terminal once.
 
 ## Build it on GitHub instead (no compiler needed)
 
 Push the folder to a GitHub repository. The workflow in `.github/workflows/build.yml` builds it
-on Windows; download the VST3 from the run's **Artifacts**.
+on Windows and on Mac and runs the tests on Linux; download the VST3 from the run's **Artifacts**
+(`SimpleVerb-VST3-Windows` or `SimpleVerb-VST3-macOS`).
+
+## Tests (optional)
+
+`tests/` holds a separate test program. It runs every preset, every shape, all six reverbs at full
+Size/Decay/Shimmer with Hold, random automation of every parameter, sample rates from 44.1 to 192 kHz,
+odd block sizes, mono and stereo, save/recall, and the editor; then it loads the built `SimpleVerb.vst3`
+the way a host does and checks it again. On Linux (the GitHub workflow does this for you):
+
+```
+cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-tests
+xvfb-run -a build-tests/TarPitTests_artefacts/Debug/TarPitTests build/SimpleVerb_artefacts/Release/VST3/SimpleVerb.vst3 editor.png
+```
 
 ## Changing shapes or presets (optional)
 
