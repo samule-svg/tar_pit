@@ -21,8 +21,8 @@ jobs:
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
-          name: SimpleVerb-VST3-Windows
-          path: build/SimpleVerb_artefacts/Release/VST3/
+          name: TAR-PIT-VST3-Windows
+          path: build/TarPit_artefacts/Release/VST3/
 
   # The plugin for FL Studio on Mac (Apple Silicon and Intel)
   build-macos:
@@ -37,13 +37,13 @@ jobs:
         run: cmake --build build --config Release
 
       - name: Zip VST3 (keeps the bundle intact)
-        run: cd build/SimpleVerb_artefacts/Release/VST3 && ditto -c -k --keepParent SimpleVerb.vst3 SimpleVerb-macOS.zip
+        run: cd build/TarPit_artefacts/Release/VST3 && ditto -c -k --keepParent "TAR PIT.vst3" TAR-PIT-macOS.zip
 
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:
-          name: SimpleVerb-VST3-macOS
-          path: build/SimpleVerb_artefacts/Release/VST3/SimpleVerb-macOS.zip
+          name: TAR-PIT-VST3-macOS
+          path: build/TarPit_artefacts/Release/VST3/TAR-PIT-macOS.zip
 
   # Builds the plugin on Linux and runs the test program against it
   test:
@@ -68,7 +68,7 @@ jobs:
           cmake --build build-tests -j4
 
       - name: Run tests
-        run: xvfb-run -a build-tests/TarPitTests_artefacts/Debug/TarPitTests build/SimpleVerb_artefacts/Release/VST3/SimpleVerb.vst3 editor.png
+        run: xvfb-run -a build-tests/TarPitTests_artefacts/Debug/TarPitTests "build/TarPit_artefacts/Release/VST3/TAR PIT.vst3" editor.png
 
       - name: Upload editor snapshot
         if: always()

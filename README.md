@@ -63,10 +63,10 @@ When you open the folder, VS Code offers to install the recommended extensions: 
 3. When CMake Tools asks for a **kit**, pick **Visual Studio Build Tools 2022 Release - amd64**.
 4. At the bottom bar, set the build type to **Release**, then click **Build**.
    The first build takes a few minutes because it downloads and compiles JUCE.
-5. The plugin is at `build/SimpleVerb_artefacts/Release/VST3/SimpleVerb.vst3`.
+5. The plugin is at `build/TarPit_artefacts/Release/VST3/TAR PIT.vst3`.
 
 The build also tries to copy the plugin to `C:\Program Files\Common Files\VST3`. That folder needs
-administrator rights: either start VS Code with **Run as administrator**, or copy `SimpleVerb.vst3`
+administrator rights: either start VS Code with **Run as administrator**, or copy `TAR PIT.vst3`
 there yourself. If the copy step makes the build fail, turn it off: add
 `"cmake.configureSettings": { "TARPIT_COPY_AFTER_BUILD": "OFF" }` to `.vscode/settings.json`
 (or pass `-DTARPIT_COPY_AFTER_BUILD=OFF` to cmake) and copy the plugin by hand.
@@ -76,31 +76,31 @@ anything else.
 
 ## Load it in FL Studio
 
-1. Copy the whole `SimpleVerb.vst3` folder (it is a folder, not a single file) to
+1. Copy the whole `TAR PIT.vst3` folder (it is a folder, not a single file) to
    `C:\Program Files\Common Files\VST3` (Windows) or `/Library/Audio/Plug-Ins/VST3` (Mac).
 2. **Options > Manage plugins**, make sure that folder is in the list, then **Find installed plugins**.
-3. Add **SimpleVerb** (by "YourName"; it shows "TAR PIT" inside) to a mixer insert.
+3. Add **TAR PIT** (by **V/O/I/D**) to a mixer insert.
 
 Mac only: a plugin downloaded from GitHub is not signed, so macOS may block it. After copying, run
-`sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/SimpleVerb.vst3` in Terminal once.
+`sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/TAR PIT.vst3"` in Terminal once.
 
 ## Build it on GitHub instead (no compiler needed)
 
 Push the folder to a GitHub repository. The workflow in `.github/workflows/build.yml` builds it
 on Windows and on Mac and runs the tests on Linux; download the VST3 from the run's **Artifacts**
-(`SimpleVerb-VST3-Windows` or `SimpleVerb-VST3-macOS`).
+(`TAR-PIT-VST3-Windows` or `TAR-PIT-VST3-macOS`).
 
 ## Tests (optional)
 
 `tests/` holds a separate test program. It runs every preset, every shape, all six reverbs at full
 Size/Decay/Shimmer with Hold, random automation of every parameter, sample rates from 44.1 to 192 kHz,
-odd block sizes, mono and stereo, save/recall, and the editor; then it loads the built `SimpleVerb.vst3`
+odd block sizes, mono and stereo, save/recall, and the editor; then it loads the built `TAR PIT.vst3`
 the way a host does and checks it again. On Linux (the GitHub workflow does this for you):
 
 ```
 cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-tests
-xvfb-run -a build-tests/TarPitTests_artefacts/Debug/TarPitTests build/SimpleVerb_artefacts/Release/VST3/SimpleVerb.vst3 editor.png
+xvfb-run -a build-tests/TarPitTests_artefacts/Debug/TarPitTests "build/TarPit_artefacts/Release/VST3/TAR PIT.vst3" editor.png
 ```
 
 ## Changing shapes or presets (optional)

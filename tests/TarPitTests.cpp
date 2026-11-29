@@ -1,5 +1,5 @@
 // TAR PIT test program: stress tests for the reverb engine, and a host-style check of the built VST3.
-// Usage: TarPitTests [path/to/SimpleVerb.vst3] [snapshot.png]
+// Usage: TarPitTests ["path/to/TAR PIT.vst3"] [snapshot.png]
 // Exit code 0 = every test passed.
 
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -380,6 +380,8 @@ namespace
                   << "  version: " << d.version << "  instrument: " << (d.isInstrument ? "yes" : "no")
                   << "  ins/outs: " << d.numInputChannels << "/" << d.numOutputChannels << std::endl;
         check (! d.isInstrument, "registered as an effect");
+        check (d.name == "TAR PIT", "plugin name is TAR PIT");
+        check (d.manufacturerName == "V/O/I/D", "company name is V/O/I/D");
         check (d.category.containsIgnoreCase ("Reverb"), "category contains Reverb");
 
         juce::String error;

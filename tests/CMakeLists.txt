@@ -1,11 +1,11 @@
 # TAR PIT tests (optional; not needed to build or use the plugin).
 # Builds a console program that
 #   1. runs the reverb engine directly through a series of stress tests, and
-#   2. loads the built SimpleVerb.vst3 like a host (FL Studio) would and checks it.
+#   2. loads the built TAR PIT.vst3 like a host (FL Studio) would and checks it.
 #
 #   cmake -S tests -B build-tests -DCMAKE_BUILD_TYPE=Debug
 #   cmake --build build-tests
-#   build-tests/TarPitTests_artefacts/Debug/TarPitTests  <path to SimpleVerb.vst3>
+#   build-tests/TarPitTests_artefacts/Debug/TarPitTests  "<path to TAR PIT.vst3>"
 cmake_minimum_required(VERSION 3.22)
 project(TarPitTests VERSION 1.0.0)
 
