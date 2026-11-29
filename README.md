@@ -90,6 +90,18 @@ Push the folder to a GitHub repository. The workflow in `.github/workflows/build
 on Windows and on Mac and runs the tests on Linux; download the VST3 from the run's **Artifacts**
 (`TAR-PIT-VST3-Windows` or `TAR-PIT-VST3-macOS`).
 
+## Publishing a release (download page)
+
+Push a version tag and GitHub builds everything, runs the tests and publishes a **Release** page with
+`TAR-PIT-Windows-VST3.zip` and `TAR-PIT-macOS-VST3.zip` (no login needed, never expires):
+
+```
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+Bump the number each time (and the `VERSION` in `CMakeLists.txt` to match).
+
 ## Tests (optional)
 
 `tests/` holds a separate test program. It runs every preset, every shape, all six reverbs at full

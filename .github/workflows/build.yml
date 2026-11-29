@@ -2,6 +2,8 @@ name: Build VST3
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -76,3 +78,39 @@ jobs:
         with:
           name: editor-snapshot
           path: editor.png
+
+  # Pushing a version tag (for example v1.0.0) publishes a Release page with both downloads,
+  # which anyone can download without logging in and which never expires.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-windows, build-macos, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download builds
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Make the zips
+        run: |
+          cd "artifacts/TAR-PIT-VST3-Windows" && zip -r ../../TAR-PIT-Windows-VST3.zip "TAR PIT.vst3" && cd ../..
+          cp artifacts/TAR-PIT-VST3-macOS/TAR-PIT-macOS.zip TAR-PIT-macOS-VST3.zip
+          ls -la *.zip
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: TAR PIT ${{ github.ref_name }}
+          body: |
+            **TAR PIT** reverb by **V/O/I/D** (VST3).
+
+            **Windows (FL Studio):** download `TAR-PIT-Windows-VST3.zip`, unzip it and copy the `TAR PIT.vst3` folder to
+            `C:\Program Files\Common Files\VST3`. In FL Studio: Options > Manage plugins > Find installed plugins.
+
+            **Mac:** download `TAR-PIT-macOS-VST3.zip`, unzip it and copy `TAR PIT.vst3` to `/Library/Audio/Plug-Ins/VST3`,
+            then run once in Terminal: `sudo xattr -dr com.apple.quarantine "/Library/Audio/Plug-Ins/VST3/TAR PIT.vst3"`
+          files: |
+            TAR-PIT-Windows-VST3.zip
+            TAR-PIT-macOS-VST3.zip
