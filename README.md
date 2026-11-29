@@ -92,15 +92,11 @@ on Windows and on Mac and runs the tests on Linux; download the VST3 from the ru
 
 ## Publishing a release (download page)
 
-Push a version tag and GitHub builds everything, runs the tests and publishes a **Release** page with
-`TAR-PIT-Windows-VST3.zip` and `TAR-PIT-macOS-VST3.zip` (no login needed, never expires):
-
-```
-git tag v1.0.1
-git push origin v1.0.1
-```
-
-Bump the number each time (and the `VERSION` in `CMakeLists.txt` to match).
+Every push to `main` builds everything, runs the tests and publishes a **Release** page with
+`TAR-PIT-Windows-VST3.zip` and `TAR-PIT-macOS-VST3.zip` (no login needed, never expires).
+The release is named after `project(TarPit VERSION ...)` in `CMakeLists.txt`: change it (for example to
+`1.0.1`) to make a new release; otherwise the current release's downloads are replaced with the newest build.
+Pushing a tag such as `v1.0.1` works too.
 
 ## Tests (optional)
 
